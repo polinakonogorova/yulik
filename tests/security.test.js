@@ -1,0 +1,94 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import {createHmac} from 'node:crypto'
+import {readFileSync} from 'node:fs'
+import {PGlite} from '@electric-sql/pglite'
+import {telegramId,validBody} from '../server/auth.js'
+import handler from '../api/game.js'
+
+test('Telegram identity requires a fresh signed payload and unique fields',()=>{
+  const token='test-only'
+  const user=JSON.stringify({id:42})
+  const key=createHmac('sha256','WebAppData').update(token).digest()
+  const hash=createHmac('sha256',key).update('auth_date=2000\nuser='+user).digest('hex')
+  const raw=new URLSearchParams({user,hash,auth_date:'2000'}).toString()
+  assert.equal(telegramId(raw,token,2020),42)
+  for(const [data,secret,t] of [[raw,token,6000],[raw,token,1000],[raw,'other',2020],[raw+'&user=42',token,2020],['',token,2020]])
+    assert.equal(telegramId(data,secret,t),null)
+})
+test('API rejects score fields and does not cache or accept unsigned rounds',async()=>{
+  assert.equal(validBody({action:'start',initData:'',expected:0,score:1}),false)
+  assert.equal(validBody({action:'state',initData:'',telegram_id:1}),false)
+  const headers={}
+  const res={setHeader(k,v){headers[k]=v},status(n){this.code=n;return this},json(b){this.body=b}}
+  await handler({method:'POST',headers:{'content-type':'application/json'},body:{action:'state',initData:''}},res)
+  assert.ok([401,503].includes(res.code))
+  assert.match(headers['Cache-Control'],/no-store/)
+})
+
+test('Isolated PostgreSQL: permissions, redaction, retries, timer, best result and limit',async t=>{
+  const db=new PGlite()
+  t.after(()=>db.close())
+  await db.exec(`
+    CREATE TABLE polly_users(telegram_id bigint PRIMARY KEY, joined_at timestamptz);
+    CREATE TABLE polly_games(day_no integer,game_type text,duration_seconds int,is_active boolean);
+    INSERT INTO polly_users VALUES(1,now()),(2,now()),(3,now()-interval '3 days');
+    INSERT INTO polly_games VALUES(1,'memory',60,true);
+  `)
+  for(const f of ['001_attempts','002_secure_memory'])
+    await db.exec(readFileSync('db/'+f+'.sql','utf8'))
+  await db.exec('SET ROLE yulik_api')
+  await assert.rejects(db.query('SELECT * FROM public.polly_users'),/permission denied/)
+  await assert.rejects(db.query('SELECT * FROM public.polly_attempts'),/permission denied/)
+  const call=async(uid,action='state',expected=null,g={},pos=null)=>
+    (await db.query('SELECT yulik_private.memory($1,$2,$3,$4,$5,$6) AS g',
+      [uid,action,expected,g.round??null,g.version??null,pos])).rows[0].g
+  assert.equal((await call(3)).error,'closed')
+  assert.equal((await call(4)).error,'register')
+  assert.equal((await call(1)).screen,'home')
+  let g=await call(1,'start',0)
+  assert.equal(g.attempts,1)
+  assert.deepEqual(g.deck,Array(12).fill(null))
+  assert.equal((await call(1,'start',0)).round,g.round)
+  assert.equal((await call(2,'flip',null,g,0)).screen,'home')
+  await db.exec('RESET ROLE')
+  const deck=(await db.query('SELECT board FROM polly_attempts')).rows[0].board
+  assert.equal(new Set(deck).size,6)
+  await db.exec('SET ROLE yulik_api')
+  const move=(s,i)=>call(1,'flip',null,s,i)
+  const wait=ms=>new Promise(r=>setTimeout(r,ms))
+  const old=g
+  g=await move(g,0)
+  assert.equal(g.deck.filter(Boolean).length,1)
+  await wait(160)
+  const other=deck.findIndex(f=>f!==deck[0])
+  assert.equal((await move(old,other)).version,1)
+  g=await move(g,other)
+  assert.equal(g.open.length,2)
+  await wait(780)
+  assert.deepEqual((await call(1)).deck,Array(12).fill(null))
+  for(const face of new Set(deck)){
+    for(const [i,x] of deck.entries()) if(face===x){
+      await wait(165)
+      g=await move(g,i)
+    }
+  }
+  assert.equal(g.screen,'win')
+  assert.ok(g.score>0&&g.score<60)
+  assert.equal(g.best,g.score)
+  assert.equal((await call(1,'start',0)).attempts,1)
+  const best=g.best
+  for(const n of [1,2]){
+    g=await call(1,'start',n)
+    assert.equal(g.attempts,n+1)
+    await db.exec("RESET ROLE; UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'; SET ROLE yulik_api")
+    g=await call(1)
+    assert.equal(g.screen,n===1?'timeout':'end')
+  }
+  assert.equal((await call(1,'start',3)).screen,'end')
+  assert.equal(g.best,best)
+  await db.exec('RESET ROLE')
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM polly_attempts WHERE board <> '[]'::jsonb")).rows[0].n,0)
+  await db.exec('DELETE FROM polly_users WHERE telegram_id=1')
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM polly_attempts')).rows[0].n,0)
+})

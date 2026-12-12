@@ -77,3 +77,7 @@ header{position:relative}
   .home-link{font-size:14px;gap:2px}
   .home-link svg{width:18px}
 }
+body{margin:0;background:#fff7e9}
+.demo {position:fixed;right:5px;bottom:1px;color:#78402f;font-size:11px;line-height:14px;background:#fff7e9;border-radius:4px;padding:0 4px;pointer-events:none}
+.notice{max-width:420px;margin:16px}
+
