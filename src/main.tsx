@@ -22,6 +22,10 @@ type Snapshot = Omit<Game,'deck'|'deadline'|'hideAt'> & {
   round:string|null
   version:number
   remaining:number
+  today?:Pick<typeof day,'title'|'body'|'day_no'|'days'>
+  completed?:boolean
+  available?:boolean
+  ended?:boolean
   hide:number
 }
 type View = Omit<Snapshot,'remaining'|'hide'> & {deadline:number,hideAt:number}
@@ -29,7 +33,8 @@ const messages:Record<string,string>={
   auth:'Срок входа истёк. Открой игру заново из Telegram.',
   register:'Сначала нажми «Начать» в боте, затем открой игру из чата.',
   closed:'Эта смена уже закрыта или недоступна. Загляни в чат с Юликом.',
-  offline:'Не удалось подтвердить состояние игры. Таймер начатой попытки продолжает идти. Проверь соединение и попробуй ещё раз.'
+  setup:'Сервер игры ещё не настроен. Зачёт пока недоступен.',
+  offline:'Не удалось обновить данные. Попробуй ещё раз.'
 }
 
 function count(n:number,one:string,few:string,many:string){
@@ -56,7 +61,11 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const left=limit-attempts
   const pairs=g.found.length/2
 
-  async function request(command:object){
+  const current=g.today??day
+  const completed=g.completed??(screen==='win'||best>0)
+  const locked=g.ended?'Неделя завершена':completed?'Игра пройдена':!left?'Попытки закончились':
+    g.available===false?'Пока недоступна':''
+  async function request(command:object,returnHome=false){
     if(demo||pending.current) return
     pending.current=true
     setBusy(true)
@@ -76,15 +85,37 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       const {remaining,hide,...view}=data as Snapshot
       const time=performance.now()
       clock(time)
-      set({...view,deadline:time+remaining,hideAt:hide?time+hide:0})
+      const won=view.completed??(view.screen==='win'||view.best>0)
+      const showHome=returnHome && (view.screen!=='play'||won)
+      set({...view,completed:won,screen:showHome?'home':view.screen,
+        deadline:time+remaining,hideAt:hide?time+hide:0})
       setReady(true)
       setError('')
     } catch {setError(messages.offline)}
     finally{clearTimeout(timeout);pending.current=false;setBusy(false)}
   }
   const sync=()=>request({action:'state'})
-  useEffect(()=>{if(!demo) void sync()},[demo])
+  const loadHome=()=>request({action:'state'},true)
+  useEffect(()=>{if(!demo) void loadHome()},[demo])
+  useEffect(()=>{
+    if(demo||screen==='play') return
+    const resume=()=>{if(document.visibilityState==='visible') void loadHome()}
+    document.addEventListener('visibilitychange',resume)
+    window.addEventListener('online',resume)
+    // Refresh at Moscow noon even if the home screen remains open.
+    const now=new Date()
+    const noon=new Date(now)
+    noon.setUTCHours(9,0,0,0)
+    const wait=(noon.getTime()-now.getTime()+86400000)%86400000+1000
+    const timer=setTimeout(resume,wait)
+    return ()=>{
+      document.removeEventListener('visibilitychange',resume)
+      window.removeEventListener('online',resume)
+      clearTimeout(timer)
+    }
+  },[demo,screen,g.today?.day_no])
   const begin=()=>{
+    if(locked||busy||error) return
     if(!demo){void request({action:'start',expected:attempts});return}
     const time=performance.now()
     clock(time)
@@ -119,16 +150,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resume)}
   },[screen,demo,g.deadline,g.hideAt,error])
 
-  if(error) return <section className="panel notice" role="alert">
-    <p>{error}</p>
-    <button disabled={busy} onClick={sync}>Проверить ещё раз</button>
-    <button onClick={onDemo}>Демо без зачёта</button>
+  if(error&&screen==='play') return <section className="panel notice" role="alert">
+    <p>{error} Время текущей попытки отсчитывает сервер.</p>
+    <button disabled={busy} onClick={sync}>Обновить игру</button>
   </section>
-  if(!ready) return <p role="status">Загружаем игру…</p>
-  if(screen==='play'||screen==='rules'){
+  if(!error&&(screen==='play'||screen==='rules')){
     const seconds=screen==='rules'?day.duration_seconds:Math.max(0,Math.ceil((g.deadline-now)/1000))
     return <main className="game">
-      <h1>{day.title}</h1>
+      <h1>{current.title}</h1>
       <section className="stats">
         <div>Время <b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</b></div>
         <div>Пары <b>{pairs} / 6</b></div>
@@ -156,15 +185,18 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     </main>
   }
 
-  const home=screen==='home', win=screen==='win', end=screen==='end'
+  const home=!!error||screen==='home', win=screen==='win', end=screen==='end'
   const summary=win?'6 из 6 пар　·　Осталось '+count(score,'секунда','секунды','секунд'):
     end?'3 из 3 попыток':pairs+' из 6 пар　·　'+(left===1?'Осталась 1 попытка':'Осталось 2 попытки')
   function goHome(){
-    set(prev=>({...prev,screen:'home'}))
+    set(prev=>({...prev,completed,screen:'home'}))
+    if(!demo) void loadHome()
   }
   function proceed(){
-    if(home) set({...g,screen:left?'rules':'end'})
-    else if(!left) goHome()
+    if(home){
+      if(ready&&!locked&&!error) set({...g,screen:'rules'})
+    }
+    else if(locked||win) goHome()
     else begin()
   }
   return <main className={home?'home':'result'}>
@@ -175,7 +207,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
         </svg>
         Домой
       </button>}
-      <span><img src="/art/dog.jpg" alt=""/></span>{coins(best)}
+      <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>
     <div className="hero">
       {home?<h1>Юлик,<br/>кушать!</h1>:<h1>{win?'Нашли!':end?'До завтра!':'Время вышло!'}</h1>}
@@ -184,12 +216,17 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     </div>
     {!home&&<div className="summary">{summary}</div>}
     <section className="panel">
-      {home&&<small>ИГРА {day.day_no} ИЗ {day.days}</small>}
-      <h2 className={win?"reward":""}>{home?day.title:win?coins(score):end?'Попытки закончились':'Ещё разок?'}</h2>
-      <p>{home?day.body.replace("хочу мышь","хочу мышь"):win?'Все пары на месте. А мышку я теперь спрячу получше. В зачёт идёт лучший результат.':
+      {home&&<small>{ready?'ИГРА '+current.day_no+' ИЗ '+current.days:'ЮЛИК, КУШАТЬ!'}</small>}
+      <h2 className={win?"reward":""}>{home?(ready?current.title:'Игра дня'):win?coins(score):end?'Попытки закончились':'Ещё разок?'}</h2>
+      <p>{home?(!ready?(error||'Загружаем игру…'):current.body.replace("хочу мышь","хочу мышь")):win?'Все пары на месте. А мышку я теперь спрячу получше. Игра пройдена!':
         end?'Давай пока перекусим. Следующая игра откроется завтра в 12:00 по Москве.':
         'Пока ты искал мышку, я проверил, где сыр. У тебя ещё '+(left===1?'одна попытка!':'две попытки!')}</p>
-      <button disabled={busy} onClick={proceed}>{home?(left?'Где мышь?':'Итоги игры'):left?'Сыграть ещё раз':'На главную'}</button>
+      {error&&ready&&<p role="alert">{error}</p>}
+      {error?<><button disabled={busy} onClick={loadHome}>{busy?'Обновляем…':'Обновить'}</button>
+        {!ready&&<button className="try-demo" onClick={onDemo}>Демо без зачёта</button>}</>:
+        <button disabled={busy||(home&&(!ready||!!locked))} onClick={proceed}>
+          {home?(!ready?'Загрузка…':locked||'Где мышь?'):win||locked?'На главную':'Сыграть ещё раз'}
+        </button>}
     </section>
   </main>
 }

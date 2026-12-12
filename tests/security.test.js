@@ -92,3 +92,47 @@ test('Isolated PostgreSQL: permissions, redaction, retries, timer, best result a
   await db.exec('DELETE FROM polly_users WHERE telegram_id=1')
   assert.equal((await db.query('SELECT count(*)::int AS n FROM polly_attempts')).rows[0].n,0)
 })
+
+test('Daily home, aggregate balance, zero-score win, exhausted attempts and no replay',async t=>{
+  const db=new PGlite()
+  t.after(()=>db.close())
+  await db.exec(`
+    CREATE TABLE polly_users(telegram_id bigint PRIMARY KEY, joined_at timestamptz);
+    CREATE TABLE polly_games(day_no integer,game_type text,duration_seconds int,is_active boolean,title text,body text);
+    INSERT INTO polly_users SELECT i,now() FROM generate_series(1,5) i;
+    INSERT INTO polly_games SELECT i,'memory',60,true,'Day '||i,'About '||i FROM generate_series(1,7)i;
+  `)
+  for(const f of ['001_attempts','002_secure_memory','003_home'])
+    await db.exec(readFileSync('db/'+f+'.sql','utf8'))
+  await db.exec(`
+    INSERT INTO polly_attempts(telegram_id,day_no,attempt_no,started_at,deadline,finished_at,status,score,board)
+    VALUES(1,1,1,now()-interval '60 seconds',now(),now()-interval '23 seconds','won',23,'[]'),
+      (2,1,1,now()-interval '60 seconds',now(),now()-interval '0.3 seconds','won',0,'[]'),
+      (3,1,1,now()-interval '60 seconds',now(),now(),'timeout',0,'[]'),
+      (4,1,3,now()-interval '60 seconds',now(),now(),'timeout',0,'[]');
+    SET ROLE yulik_api;
+  `)
+  const call=async(id,action='state',expected=null)=>
+    (await db.query('SELECT yulik_private.memory($1,$2,$3,NULL,NULL,NULL) AS g',[id,action,expected])).rows[0].g
+  await assert.rejects(db.query("SELECT yulik_private.memory_round(1,'state',NULL,NULL,NULL,NULL)"),/permission denied/)
+  for(const id of [1,2]){
+    const g=await call(id)
+    assert.equal(g.today.title,'Day 1')
+    assert.equal(g.best,id===1?23:0)
+    assert.equal(g.completed,true)
+    assert.equal((await call(id,'start',1)).attempts,1)
+  }
+  assert.equal((await call(3,'start',1)).screen,'play')
+  assert.equal((await call(4,'start',3)).screen,'end')
+  assert.equal((await call(5,'start',0)).screen,'play')
+  await db.exec(`RESET ROLE;
+    UPDATE polly_users SET joined_at=date_trunc('day',now()-interval '12 hours','Europe/Moscow')-interval '1 day'
+      WHERE telegram_id=1;
+    SET ROLE yulik_api`)
+  const next=await call(1)
+  assert.equal(next.today.day_no,2)
+  assert.equal(next.best,23)
+  assert.equal(next.completed,false)
+  assert.equal(next.available,false)
+  assert.equal((await call(1,'start',0)).screen,'home')
+})

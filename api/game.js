@@ -10,7 +10,7 @@ export default async function handler(req,res){
   if(req.headers['content-type']?.split(';')[0].trim()!=='application/json') return fail(415,'invalid')
   if(Number(req.headers['content-length'])>16384) return fail(413,'invalid')
   const {DATABASE_URL,TELEGRAM_BOT_TOKEN}=process.env
-  if(!DATABASE_URL || !TELEGRAM_BOT_TOKEN) return fail(503,'offline')
+  if(!DATABASE_URL || !TELEGRAM_BOT_TOKEN) return fail(503,'setup')
   let b
   try { b=req.body } catch { return fail(400,'invalid') }
   if(!validBody(b)) return fail(400,'invalid')
@@ -18,8 +18,15 @@ export default async function handler(req,res){
   if(!uid) return fail(401,'auth')
   try {
     // Refuse to run under a Neon owner or administrator account.
-    if(new URL(DATABASE_URL).username!=='yulik_api') return fail(503,'offline')
+    if(new URL(DATABASE_URL).username!=='yulik_api') return fail(503,'setup')
     const sql=neon(DATABASE_URL,{fetchOptions:{signal:AbortSignal.timeout(7000)}})
+    // Keep deployments on migration 002 from starting another round after a win.
+    if(b.action==='start' && b.expected>0){
+      const [state]=await sql`SELECT yulik_private.memory(
+        ${uid}::bigint,'state',NULL,NULL,NULL,NULL) AS game`
+      if(state.game.completed || state.game.screen==='win' || state.game.best>0 && !state.game.today)
+        return res.status(200).json({...state.game,screen:'home',completed:true})
+    }
     const [row]=await sql`SELECT yulik_private.memory(
       ${uid}::bigint,${b.action}::text,${b.expected??null}::integer,
       ${b.round??null}::uuid,${b.version??null}::integer,${b.pos??null}::integer
@@ -27,7 +34,8 @@ export default async function handler(req,res){
     const g=row.game
     if(g.error) return fail(403,g.error)
     return res.status(200).json(g)
-  } catch {
+  } catch (err) {
+    if(['42883','42P01','3F000','42501','28P01'].includes(err?.code)) return fail(503,'setup')
     // Errors may contain query parameters. Never log the body, connection URL or Telegram data.
     return fail(503,'offline')
   }

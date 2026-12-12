@@ -81,3 +81,7 @@ body{margin:0;background:#fff7e9}
 .demo {position:fixed;right:5px;bottom:1px;color:#78402f;font-size:11px;line-height:14px;background:#fff7e9;border-radius:4px;padding:0 4px;pointer-events:none}
 .notice{max-width:420px;margin:16px}
 
+.panel button:disabled{background:#e4c8ab;color:#67523e;cursor:default;transform:none;filter:none}
+.panel .try-demo{background:transparent;color:var(--red);font-size:16px;height:32px}
+.home:has([role="alert"]),.home:has(.try-demo){height:auto;min-height:min(100dvh,650px)}
+.home:has([role="alert"]) .hero,.home:has(.try-demo) .hero{min-height:200px}
