@@ -87,13 +87,24 @@ function App(){
   const home=screen==='home', win=screen==='win', end=screen==='end'
   const summary=win?'6 из 6 пар　·　Осталось '+count(score,'секунда','секунды','секунд'):
     end?'3 из 3 попыток':pairs+' из 6 пар　·　'+(left===1?'Осталась 1 попытка':'Осталось 2 попытки')
+  function goHome(){
+    set(prev=>({...prev,screen:'home'}))
+  }
   function proceed(){
     if(home) set({...g,screen:left?'rules':'end'})
-    else if(!left) set({...g,screen:'home'})
+    else if(!left) goHome()
     else begin()
   }
   return <main className={home?'home':'result'}>
-    <header><span><img src="/art/dog.jpg" alt=""/></span>{coins(best)}</header>
+    <header>
+      {!home&&<button type="button" className="home-link" onClick={goHome} aria-label="Домой">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M20 12H4m7-7-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
+        </svg>
+        Домой
+      </button>}
+      <span><img src="/art/dog.jpg" alt=""/></span>{coins(best)}
+    </header>
     <div className="hero">
       {home?<h1>Юлик,<br/>кушать!</h1>:<h1>{win?'Нашли!':end?'До завтра!':'Время вышло!'}</h1>}
       <img className="dog" src={'/art/'+(home?'home.png':win?'win.png':'dog.jpg')} alt="Юлик"/>

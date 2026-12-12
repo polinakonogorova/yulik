@@ -56,3 +56,24 @@ header img{width:54px;margin:4px 0 0 -8px;mix-blend-mode:multiply}
 .result .reward{font-size:29px}
 .home h1{left:-2%;top:0}
 @media(min-width:370px){.home p{max-width:290px}}
+header{position:relative}
+.home-link{
+  position:absolute;
+  left:0;
+  top:-4px;
+  width:auto;
+  min-width:44px;
+  height:44px;
+  background:transparent;
+  color:var(--red);
+  display:flex;
+  align-items:center;
+  gap:4px;
+  font-size:15px;
+}
+.home-link:active{transform:translateX(-2px)}
+.home-link:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+@media(max-width:350px){
+  .home-link{font-size:14px;gap:2px}
+  .home-link svg{width:18px}
+}
