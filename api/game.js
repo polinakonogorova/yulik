@@ -36,9 +36,9 @@ export default async function handler(req,res){
     if(['appleStart','swap','fridgeStart','transfer'].includes(b.action)){
       if(!owner) return fail(503,'setup')
       g=await boardGame(sql,uid,b,daily,['appleStart','swap'].includes(b.action)?4:3)
-    }else if(b.action==='tripleStart'||b.action==='pick'){
+    }else if(['tripleStart','pick','cookieStart','cookiePick'].includes(b.action)){
       if(!owner) return fail(503,'setup')
-      g=await triple(sql,uid,b,daily)
+      g=await triple(sql,uid,b,daily,b.action.startsWith('cookie')?5:2)
     }else if(owner && (b.action==='flip'||(b.action==='start' && b.expected>0))){
       const [round,summary]=await sql.transaction([
         sql`SELECT yulik_private.memory_round(
@@ -51,7 +51,7 @@ export default async function handler(req,res){
       const [row]=await daily(b.action)
       g=row.game
       if(owner && [3,4].includes(g.today?.day_no)) g=await boardGame(sql,uid,b,daily,g.today.day_no)
-      else if(owner && g.today?.day_no===2) g=await triple(sql,uid,b,daily)
+      else if(owner && [2,5].includes(g.today?.day_no)) g=await triple(sql,uid,b,daily,g.today.day_no)
     }
     if(!owner && g.completed) g.replayDisabled=true
     if(g.error) return fail(403,g.error)

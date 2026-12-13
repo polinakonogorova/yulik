@@ -1,9 +1,10 @@
+import {Cookie,cookieNames,cookiePositions} from './Cookies'
 export const second={
   day_no:2,days:7,title:'Я хочу быть пылесосом',
   body:'Фан-факт обо мне. Я по звуку ножа могу отличить морковку на столе и за 2 секунды прибежать на место делёжки.'
 }
-const names=['Морковка','Печенье','Кусочек торта','Сыр','Два яйца','','Яблоко','Сливочное масло','Мука']
-const positions=[
+const foodNames=['Морковка','Печенье','Кусочек торта','Сыр','Два яйца','','Яблоко','Сливочное масло','Мука']
+const foodPositions=[
   [179,29,7],
   [148.72,311.01,11],
   [148.72,84.99,11],
@@ -35,21 +36,24 @@ function Food({id}:{id:number}){
     {id===4&&<img alt="" src="/art/food/5.svg"/>}
   </span>
 }
-type Props={foods:number[],picked:number[],tray:number[],disabled:boolean,choose:(i:number)=>void}
-export function Triple({foods,picked,tray,disabled,choose}:Props){
+type Props={bakery:boolean,foods:number[],picked:number[],tray:number[],disabled:boolean,choose:(i:number)=>void}
+export function Triple({bakery,foods,picked,tray,disabled,choose}:Props){
+  const names=bakery?cookieNames:foodNames
+  const positions=bakery?cookiePositions:foodPositions
+  const Item=bakery?Cookie:Food
   return <>
     <section className={'tray'+(tray.length===7?' full':'')} aria-label="Лоток" aria-live="polite">
       {Array.from({length:7},(_,i)=><div key={i} aria-label={names[tray[i]]||'Пусто'}>
-        {tray[i]!=null&&<Food key={tray[i]} id={tray[i]}/>}
+        {tray[i]!=null&&<Item key={tray[i]} id={tray[i]}/>}
       </div>)}
     </section>
-    <section className="snow" aria-label="Продукты">
+    <section className="snow" aria-label={bakery?'Печенье':'Продукты'}>
       <div>{positions.map(([x,y,r],i)=>{
         const empty=picked.includes(i)
         return <button key={i} style={{left:x/358*100+'%',top:y/396*100+'%',transform:'translate(-50%,-50%) rotate('+r+'deg)'}}
           disabled={empty||disabled} aria-label={empty?'Взято':names[foods[i]]}
           className={empty?'empty':''} onClick={()=>choose(i)}>
-          {!empty&&<Food id={foods[i]}/>}
+          {!empty&&<Item id={foods[i]}/>}
         </button>
       })}</div>
     </section>

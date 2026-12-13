@@ -175,7 +175,7 @@ test('Server uses the existing Neon owner connection only after Telegram validat
   assert.equal(calls,2)
 })
 
-test('Four days: authorization, tray, shelves, swaps, retries, best score and deadline',async t=>{
+test('Five days: authorization, tray, shelves, swaps, retries, best score and deadline',async t=>{
   const {neonConfig}=await import('@neondatabase/serverless')
   const original=neonConfig.fetchFunction
   const env=process.env
@@ -332,4 +332,40 @@ test('Four days: authorization, tray, shelves, swaps, retries, best score and de
     assert.equal((await send({action:'state'})).screen,expected===1?'timeout':'end')
   }
   assert.equal((await start4(2)).screen,'end')
+
+  const {cookies}=await import('../shared/triples.js')
+  const start5=expected=>send({action:'cookieStart',expected})
+  await db.exec("INSERT INTO polly_games VALUES(5,'memory',60,true,'Day 5','About')")
+  assert.equal((await start5(0)).today.day_no,4)
+  await db.exec("UPDATE polly_users SET joined_at=joined_at-interval '24 hours'")
+  const day5=await send({action:'state'})
+  assert.equal(day5.today.day_no,5)
+  assert.equal(day5.available,true)
+  game=await start5(0)
+  assert.deepEqual(game.foods,cookies)
+  assert.equal((await start5(0)).round,game.round)
+  const cookiePick=async pos=>{
+    await db.exec("UPDATE polly_attempts SET last_move=now()-interval '1 second' WHERE day_no=5 AND status='playing'")
+    game=await send({action:'cookiePick',pos,version:game.version,round:game.round})
+  }
+  const first={action:'cookiePick',pos:0,version:0,round:game.round}
+  assert.equal(validBody({...first,initData,pos:24}),false)
+  assert.equal(validBody({...first,initData,score:60}),false)
+  await cookiePick(0)
+  assert.deepEqual((await send({...first,pos:1})).picked,[0])
+  await cookiePick(0)
+  assert.deepEqual((await send({action:'state'})).picked,[0])
+  for(const i of [1,2,3,4,5,6]) await cookiePick(i)
+  assert.equal(game.screen,'timeout')
+  assert.ok(game.frozen>0)
+  game=await start5(1)
+  for(const type of new Set(game.foods))
+    for(const [i,id] of game.foods.entries()) if(id===type) await cookiePick(i)
+  assert.equal(game.screen,'win')
+  assert.equal(game.best,day5.best+game.score)
+  assert.equal((await send({action:'state'})).completed,true)
+  game=await start5(2)
+  await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
+  assert.equal((await send({action:'state'})).screen,'end')
+  assert.equal((await start5(2)).screen,'end')
 })

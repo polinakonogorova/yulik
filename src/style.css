@@ -156,3 +156,22 @@ body{margin:0;background:#fff7e9}
 .home.third .dog{height:56.5%}
 .home.third h1{left:-5%;line-height:.77}
 .home.third .home-apple{bottom:-.5%}
+
+.bakery .shade{z-index:1}
+.bakery .tray>div:has(span){background:#fff6db}
+.bakery .tray.full>div{background:white}
+.bakery .tray .cookie{inset:2.38%}
+.bakery .cookie img{object-fit:contain}
+.cookie-0 img{inset:10% 11.92%;width:76.16%;height:74.9%}
+.cookie-1 img{inset:10% 13.18%;width:73.64%;height:81%}
+.cookie-2 img{inset:9.94% 10.77%;width:78.46%;height:79.59%}
+.cookie-3 img{inset:16.49% 12%;width:76%;height:67.51%}
+.cookie-4 img{inset:8.63% 20.75%;width:49.27%;height:79.81%}
+.cookie-5 img{inset:12.83% 11.84%;width:76.32%;height:74.34%}
+.cookie-6 img{inset:11% 12%;width:76%;height:78%}
+.cookie-7 img{inset:9% 14%;width:61%;height:79%}
+.home.third.bakery .dog{height:60%}
+.bakery .shade:not(.outcome) p{max-width:18.3em}
+.bakery .snow button{border:0;box-shadow:inset 0 0 0 1.5px var(--peach)}
+.bakery .snow button.empty{box-shadow:none}
+.bakery .snow .cookie{inset:2%}
