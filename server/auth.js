@@ -1,3 +1,4 @@
+import {slots} from '../shared/fridge.js'
 import {adjacent} from '../shared/apples.js'
 import {createHmac,timingSafeEqual} from 'node:crypto'
 
@@ -25,10 +26,11 @@ export function validBody(b){
   if(!b || typeof b!=='object' || Array.isArray(b)) return false
   const keys=Object.keys(b).sort().join(',')
   if(b.action==='state') return keys==='action,initData'
-  if(b.action==='start'||b.action==='tripleStart'||b.action==='appleStart') return keys==='action,expected,initData' &&
+  if(b.action==='start'||b.action==='tripleStart'||b.action==='appleStart'||b.action==='fridgeStart') return keys==='action,expected,initData' &&
     Number.isInteger(b.expected)&&b.expected>=0&&b.expected<3
-  const move=b.action==='swap'
-    ? keys==='action,initData,pos,round,target,version' && adjacent(b.pos,b.target)
+  const move=(b.action==='swap'||b.action==='transfer')
+    ? keys==='action,initData,pos,round,target,version' &&
+      (b.action==='swap'?adjacent:slots)(b.pos,b.target)
     : (b.action==='flip'||b.action==='pick') && keys==='action,initData,pos,round,version' &&
     Number.isInteger(b.pos)&&b.pos>=0&&b.pos<(b.action==='pick'?24:12)
   return move && Number.isInteger(b.version)&&b.version>=0&&b.version<1000 &&

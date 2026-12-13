@@ -1,8 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react'
 import {adjacent,hint,preview} from '../shared/apples.js'
 
-export const third={
-  day_no:3,days:7,title:'Следствие ведёт Юлик',
+export const fourth={
+  day_no:4,days:7,title:'Следствие ведёт Юлик',
   body:'Помогите найти пропавшие яблоки для рецепта шарлотки. Я пока проверю, нет ли улик у меня во рту.'
 }
 const names=['','Печенье','Кусочек торта','','Два яйца','','Яблоко','Сливочное масло','Мука']
