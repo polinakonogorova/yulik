@@ -24,10 +24,10 @@ export function validBody(b){
   if(!b || typeof b!=='object' || Array.isArray(b)) return false
   const keys=Object.keys(b).sort().join(',')
   if(b.action==='state') return keys==='action,initData'
-  if(b.action==='start') return keys==='action,expected,initData' &&
+  if(b.action==='start'||b.action==='tripleStart') return keys==='action,expected,initData' &&
     Number.isInteger(b.expected)&&b.expected>=0&&b.expected<3
-  return b.action==='flip' && keys==='action,initData,pos,round,version' &&
-    Number.isInteger(b.pos)&&b.pos>=0&&b.pos<12 &&
+  return (b.action==='flip'||b.action==='pick') && keys==='action,initData,pos,round,version' &&
+    Number.isInteger(b.pos)&&b.pos>=0&&b.pos<(b.action==='pick'?24:12) &&
     Number.isInteger(b.version)&&b.version>=0&&b.version<1000 &&
     typeof b.round==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(b.round)
 }

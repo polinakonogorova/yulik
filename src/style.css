@@ -97,3 +97,38 @@ body{margin:0;background:#fff7e9}
   .outcome .exhausted{font-size:21px}
 }
 .front img[src="/art/sock.svg"]{transform:translate(-3px,-1px) rotate(15deg)}
+
+.home.second h2{font-size:clamp(20px,6.67vw,30px);line-height:1.15}
+.home.second p{max-width:none}
+.home.second button{font:600 24px "Golos Text"}
+.second.game h1{font-size:min(9.74vw,44px);line-height:60px}
+.second .shade:not(.outcome){padding-top:calc(16px + 16dvh);overflow-y:auto}
+.tray{display:grid;grid-template-columns:repeat(7,1fr);gap:1.65%;background:var(--gold);border:1.5px solid #cf7423;border-radius:18px;padding:7px;box-shadow:0 3px #96400f52}
+.tray>div{position:relative;aspect-ratio:1;border:1px solid #db9438;border-radius:11px;background:#fff6db}
+.tray>div:has(span){background:white}
+.tray.full{background:var(--red);border-color:#a53519}
+.snow{flex:1;container-type:size;display:grid;place-items:center}
+.snow>div{position:relative;width:min(100cqw,90.404cqh);aspect-ratio:358/396}
+.snow button{position:absolute;width:13.9665%;height:auto;aspect-ratio:1;border-radius:32%;border:1.5px solid var(--peach);background:#fffcf6}
+.snow button.empty{background:#f9eedf;opacity:.5;border:0}
+.snow button:enabled:active{background:var(--gold)}
+.food{display:block;position:absolute;inset:0;pointer-events:none}
+.food img{position:absolute;inset:7%;width:86%;height:86%;object-fit:contain}
+.food-1 img{inset:9%;height:82%;width:82%}
+.food-2 img{top:4%;left:8%;width:81%}
+.food-3 img,.food-7 img{width:90%;left:5%}
+.food-4 img{width:45%;height:68%;left:13%;top:9%;transform:rotate(-13deg)}
+.food-4 img+img{left:42%;top:19%;transform:rotate(13deg)}
+.food-6 img,.food-8 img{width:76%;left:12%}
+@media(prefers-reduced-motion:no-preference){
+  .tray .food{animation:land .18s ease-out}
+  @keyframes land{from{transform:translateY(25%) scale(.6)}70%{transform:scale(1.09)}}
+}
+@media(max-height:610px){
+  .second.game h1{line-height:42px}
+  .second.game{gap:8px}
+  .tray{padding:4px}
+  .tray>div{max-height:38px;aspect-ratio:auto;height:10vw}
+}
+.home.second .dog{height:60%;bottom:-2.3%}
+.home.second h1{line-height:.83;top:2%;font-size:min(19.8cqw,19.5cqh)}

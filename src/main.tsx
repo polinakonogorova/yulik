@@ -1,3 +1,5 @@
+import {Triple,second} from './Triple'
+import {layout,trayFor} from '../shared/triples.js'
 import {Garland} from './Garland'
 import {useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -24,6 +26,9 @@ type Snapshot = Omit<Game,'deck'|'deadline'|'hideAt'> & {
   version:number
   remaining:number
   today?:Pick<typeof day,'title'|'body'|'day_no'|'days'>
+  foods?:number[]
+  picked?:number[]
+  frozen?:number
   replayDisabled?:boolean
   completed?:boolean
   available?:boolean
@@ -53,7 +58,8 @@ function App(){
 }
 
 function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
-  const [g,set]=useState<View>(()=>({...initial(),round:null,version:0}))
+  const [g,set]=useState<View>(()=>({...initial(),round:null,version:0,
+    today:demo&&new URLSearchParams(location.search).get('day')==='2'?second:undefined}))
   const [now,clock]=useState(performance.now())
   const [error,setError]=useState('')
   const [ready,setReady]=useState(demo)
@@ -63,7 +69,11 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const left=limit-attempts
   const pairs=g.found.length/2
 
-  const current=g.today??day
+  const triple=g.today?.day_no===2
+  const current=triple?second:g.today??day
+  const foods=g.foods??layout, picked=g.picked??[]
+  const tray=trayFor(foods,picked)
+  const triples=(picked.length-tray.length)/3
   const completed=g.completed??(screen==='win'||best>0)
   const canRepeat=left>0 && !g.replayDisabled && !g.ended && g.available!==false
   const locked=g.ended?'Неделя завершена':completed?'Игра пройдена':!left?'Попытки закончились':
@@ -129,13 +139,33 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   },[demo,screen,g.today?.day_no])
   const begin=()=>{
     if(!canRepeat||busy||error) return
-    if(!demo){void request({action:'start',expected:attempts});return}
+    if(!demo){void request({action:triple?'tripleStart':'start',expected:attempts});return}
     const time=performance.now()
     clock(time)
-    set({...start(g as Game,time),completed,round:null,version:0})
+    if(triple){
+      const foods=[...layout]
+      if(attempts) for(let i=foods.length-1;i>0;i--){
+        const j=Math.floor(Math.random()*(i+1))
+        ;[foods[i],foods[j]]=[foods[j],foods[i]]
+      }
+      set({...g,screen:'play',deadline:time+60000,attempts:attempts+1,
+        score:0,foods,picked:[],frozen:undefined})
+    }else set({...start(g as Game,time),completed,round:null,version:0})
   }
   function choose(pos:number){
-    if(!demo){void request({action:'flip',round:g.round,version:g.version,pos});return}
+    if(!demo){void request({action:triple?'pick':'flip',round:g.round,version:g.version,pos});return}
+    if(triple){
+      const ms=g.deadline-performance.now()
+      if(ms<=0||picked.includes(pos)||screen!=='play') return
+      const next=[...picked,pos]
+      if(next.length===24){
+        const score=Math.floor(ms/1000)
+        set({...g,picked:next,completed:true,screen:'win',score,best:Math.max(best,score)})
+      }else if(trayFor(foods,next).length===7){
+        set({...g,picked:next,screen:left?'timeout':'end',frozen:Math.ceil(ms/1000)})
+      }else set({...g,picked:next})
+      return
+    }
     const next=flip(g as Game,pos,performance.now())
     set({...next,completed:completed||next.screen==='win',round:null,version:0})
   }
@@ -175,15 +205,17 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   if(!error && screen!=='home'){
     const win=screen==='win', end=screen==='end'
     const finished=win||end||screen==='timeout'
-    const seconds=finished?(win?score:0):screen==='rules'?day.duration_seconds:
+    const seconds=finished?(win?score:g.frozen??0):screen==='rules'?day.duration_seconds:
       Math.max(0,Math.ceil((g.deadline-now)/1000))
-    return <main className="game">
+    const full=tray.length===7
+    return <main className={triple?'game second':'game'}>
       <h1>{current.title}</h1>
       <section className="stats">
         <div>Время <b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</b></div>
-        <div>Пары <b>{pairs} / 6</b></div>
+        <div>{triple?'Тройки':'Пары'} <b>{triple?triples+' / 8':pairs+' / 6'}</b></div>
       </section>
-      <section className="board" aria-label="Игровое поле">
+      {triple?<Triple foods={foods} picked={picked} tray={tray}
+        disabled={screen!=='play'||busy} choose={choose}/>:<section className="board" aria-label="Игровое поле">
         {g.deck.map((item,i)=>{
           const found=g.found.includes(i)
           const shown=item!==null&&(found||g.open.includes(i))
@@ -195,20 +227,25 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
             <span className="front">{shown&&<img src={'/art/'+item+'.svg'} alt=""/>}{found&&<i>✓</i>}</span>
           </button>
         })}
-      </section>
+      </section>}
       {screen==='rules'&&<div className="shade">
         <section className="panel" role="dialog" aria-modal="true" aria-label="Как играть?">
           <h2>Как играть?</h2>
-          <p>Открывай по две карточки и ищи пары. За каждую полную секунду в запасе получишь юликс.</p>
+          <p>{triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
+            'Открывай по две карточки и ищи пары. За каждую полную секунду в запасе получишь юликс.'}</p>
           <button disabled={busy} autoFocus onClick={begin}>Играть</button>
         </section>
       </div>}
       {finished&&<div className="shade outcome">
         <section className="panel" role="dialog" aria-modal="true" aria-labelledby="outcome-title">
           <h2 id="outcome-title" className={end?'exhausted':''}>
-            {win?'Нашли! +'+coins(score):end?'Попытки закончились':'Время вышло!'}
+            {win?(triple?'Чисто! +':'Нашли! +')+coins(score):end?'Попытки закончились':full?'Лоток забит!':'Время вышло!'}
           </h2>
-          <p>{win?'Все пары на месте. А мышку я теперь спрячу получше. В зачёт идёт лучший результат.':
+          <p>{triple&&!end?(
+            win?'Все 8 троек собраны. Полина, можешь убирать пылесос обратно в шкаф.':
+            full?'Я бы ещё съел, но места нет. Попробуй сначала собрать три одинаковых продукта.':
+            'Пока я выбирал между сыром и тортом, минута пролетела. Ещё разок?'
+          ):win?'Все пары на месте. А мышку я теперь спрячу получше. В зачёт идёт лучший результат.':
             end?'Давай пока перекусим. Следующая игра откроется завтра в 12:00 по Москве.':
             'Пока ты искал мышку, я проверил, где сыр. У тебя ещё '+(left===1?'одна попытка!':'две попытки!')}</p>
           <div className={canRepeat?'actions pair':'actions'}>
@@ -221,9 +258,9 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   }
 
   function proceed(){
-    if(ready&&!locked&&!error) set({...g,screen:'rules',open:[],found:[],deck:Array(12).fill(null)})
+    if(ready&&!locked&&!error) set({...g,screen:'rules',foods:undefined,picked:[],frozen:undefined,open:[],found:[],deck:Array(12).fill(null)})
   }
-  return <main className="home">
+  return <main className={triple?'home second':'home'}>
     <header>
       <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>
@@ -240,7 +277,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {error?<><button disabled={busy} onClick={loadHome}>{busy?'Обновляем…':'Обновить'}</button>
         {!ready&&<button className="try-demo" onClick={onDemo}>Демо без зачёта</button>}</>:
         <button disabled={busy||!ready||!!locked} onClick={proceed}>
-          {!ready?'Загрузка…':locked||'Где мышь?'}
+          {!ready?'Загрузка…':locked||(triple?'Играть':'Где мышь?')}
         </button>}
     </section>
   </main>

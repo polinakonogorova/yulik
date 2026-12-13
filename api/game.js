@@ -1,3 +1,4 @@
+import {triple} from '../server/triple.js'
 import {neon} from '@neondatabase/serverless'
 import {telegramId,validBody} from '../server/auth.js'
 
@@ -31,7 +32,10 @@ export default async function handler(req,res){
     // result dialog may still use the remaining attempts in the round engine.
     // Read the balance in the same transaction, after applying the action.
     let g
-    if(owner && (b.action==='flip'||(b.action==='start' && b.expected>0))){
+    if(b.action==='tripleStart'||b.action==='pick'){
+      if(!owner) return fail(503,'setup')
+      g=await triple(sql,uid,b,daily)
+    }else if(owner && (b.action==='flip'||(b.action==='start' && b.expected>0))){
       const [round,summary]=await sql.transaction([
         sql`SELECT yulik_private.memory_round(
           ${uid}::bigint,${b.action}::text,${b.expected??null}::integer,
@@ -42,6 +46,7 @@ export default async function handler(req,res){
     }else{
       const [row]=await daily(b.action)
       g=row.game
+      if(owner && g.today?.day_no===2) g=await triple(sql,uid,b,daily)
     }
     if(!owner && g.completed) g.replayDisabled=true
     if(g.error) return fail(403,g.error)

@@ -175,7 +175,7 @@ test('Server uses the existing Neon owner connection only after Telegram validat
   assert.equal(calls,2)
 })
 
-test('Result dialog replay uses a remaining attempt and keeps the best score',async t=>{
+test('Replay and day two: authorization, tray, retries, best score and deadline',async t=>{
   const {neonConfig}=await import('@neondatabase/serverless')
   const original=neonConfig.fetchFunction
   const env=process.env
@@ -204,7 +204,7 @@ test('Result dialog replay uses a remaining attempt and keeps the best score',as
       const list=[]
       for(const {query,params} of body.queries??[body]){
         const {rows}=await tx.query(query,params)
-        list.push({fields:[{name:'game',dataTypeID:3802}],rows:[[JSON.stringify(rows[0].game)]]})
+        list.push({fields:[{name:'game',dataTypeID:3802}],rows:[[JSON.stringify(rows[0]?.game??null)]]})
       }
       return list
     })
@@ -229,4 +229,43 @@ test('Result dialog replay uses a remaining attempt and keeps the best score',as
   assert.equal(timeout.screen,'timeout')
   assert.equal(timeout.best,23)
   assert.equal((await send({action:'start',expected:2})).attempts,3)
+
+  await db.exec(`INSERT INTO polly_games VALUES(2,'triple_match',60,true,'Day 2','About 2')`)
+  const start2=expected=>send({action:'tripleStart',expected})
+  assert.equal((await start2(0)).today.day_no,1)
+  await db.exec(`UPDATE polly_users SET joined_at=now()-interval '24 hours'-
+    CASE WHEN (now() AT TIME ZONE 'Europe/Moscow')::time<time '12:00' THEN interval '24 hours' ELSE interval '0' END`)
+  let game=await start2(0)
+  assert.equal(game.screen,'play')
+  assert.equal((await start2(0)).round,game.round)
+  const pick=async pos=>{
+    await db.exec("UPDATE polly_attempts SET last_move=now()-interval '1 second' WHERE day_no=2 AND status='playing'")
+    return game=await send({action:'pick',round:game.round,version:game.version,pos})
+  }
+  assert.equal(validBody({action:'pick',round:game.round,version:0,pos:24,initData}),false)
+  assert.equal(validBody({action:'pick',round:game.round,version:0,pos:1,score:60,initData}),false)
+  await pick(0)
+  const stale=await send({action:'pick',round:game.round,version:0,pos:1})
+  assert.deepEqual(stale.picked,[0])
+  await pick(0)
+  assert.deepEqual(game.picked,[0])
+  for(const i of [1,2,3,4,10,21]) await pick(i)
+  assert.equal(game.screen,'play') // seventh slot closed a triple
+  assert.deepEqual((await send({action:'state'})).picked,game.picked)
+  for(const i of [5,6,7]) await pick(i)
+  assert.equal(game.screen,'timeout')
+  assert.ok(game.frozen>0)
+  game=await start2(1)
+  for(const value of new Set(game.foods)){
+    for(const [i,food] of game.foods.entries()) if(value===food) await pick(i)
+  }
+  assert.equal(game.screen,'win')
+  assert.equal(game.best,23+game.score)
+  assert.equal(game.completed,true)
+  game=await start2(2)
+  await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
+  await pick(0)
+  assert.equal(game.screen,'end')
+  assert.equal(game.picked.length,0)
+  assert.equal((await start2(2)).screen,'end')
 })
