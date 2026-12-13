@@ -174,3 +174,59 @@ test('Server uses the existing Neon owner connection only after Telegram validat
   assert.equal((await send(initData)).code,503)
   assert.equal(calls,2)
 })
+
+test('Result dialog replay uses a remaining attempt and keeps the best score',async t=>{
+  const {neonConfig}=await import('@neondatabase/serverless')
+  const original=neonConfig.fetchFunction
+  const env=process.env
+  const db=new PGlite()
+  t.after(async()=>{neonConfig.fetchFunction=original;process.env=env;await db.close()})
+  await db.exec(`
+    CREATE TABLE polly_users(telegram_id bigint PRIMARY KEY, joined_at timestamptz);
+    CREATE TABLE polly_games(day_no integer,game_type text,duration_seconds int,is_active boolean,title text,body text);
+    INSERT INTO polly_users VALUES(42,now());
+    INSERT INTO polly_games VALUES(1,'memory',60,true,'Day 1','About 1');
+  `)
+  for(const name of ['001_attempts','002_secure_memory','003_home'])
+    await db.exec(readFileSync('db/'+name+'.sql','utf8'))
+  await db.exec(`INSERT INTO polly_attempts(telegram_id,day_no,attempt_no,started_at,deadline,finished_at,status,score,board)
+    VALUES(42,1,1,now()-interval '60 seconds',now(),now()-interval '23 seconds','won',23,'[]')`)
+  const token='local-fixture'
+  const auth_date=String(Math.floor(Date.now()/1000))
+  const user=JSON.stringify({id:42})
+  const key=createHmac('sha256','WebAppData').update(token).digest()
+  const hash=createHmac('sha256',key).update('auth_date='+auth_date+'\nuser='+user).digest('hex')
+  const initData=new URLSearchParams({user,hash,auth_date}).toString()
+  process.env={...env,TELEGRAM_BOT_TOKEN:token,DATABASE_URL:'postgresql://neondb_owner:fixture@ep-test.example.invalid/neondb'}
+  neonConfig.fetchFunction=async(_url,opts)=>{
+    const body=JSON.parse(opts.body)
+    const results=await db.transaction(async tx=>{
+      const list=[]
+      for(const {query,params} of body.queries??[body]){
+        const {rows}=await tx.query(query,params)
+        list.push({fields:[{name:'game',dataTypeID:3802}],rows:[[JSON.stringify(rows[0].game)]]})
+      }
+      return list
+    })
+    return Response.json(body.queries?{results}:results[0])
+  }
+  async function send(command){
+    const res={setHeader(){},status(n){this.code=n;return this},json(b){this.body=b}}
+    await handler({method:'POST',headers:{'content-type':'application/json'},body:{...command,initData}},res)
+    assert.equal(res.code,200)
+    return res.body
+  }
+  const retry=await send({action:'start',expected:1})
+  assert.equal(retry.screen,'play')
+  assert.equal(retry.attempts,2)
+  assert.equal(retry.best,23)
+  assert.equal((await send({action:'start',expected:1})).round,retry.round)
+  const moved=await send({action:'flip',round:retry.round,version:0,pos:3})
+  assert.deepEqual(moved.open,[3])
+  assert.equal(moved.deck.filter(Boolean).length,1)
+  await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
+  const timeout=await send({action:'state'})
+  assert.equal(timeout.screen,'timeout')
+  assert.equal(timeout.best,23)
+  assert.equal((await send({action:'start',expected:2})).attempts,3)
+})

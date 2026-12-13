@@ -22,18 +22,28 @@ export default async function handler(req,res){
     if(!['postgresql:','postgres:'].includes(connection.protocol) ||
        !['neondb_owner','yulik_api'].includes(connection.username)) return fail(503,'setup')
     const sql=neon(DATABASE_URL,{fetchOptions:{signal:AbortSignal.timeout(7000)}})
-    // Keep deployments on migration 002 from starting another round after a win.
-    if(b.action==='start' && b.expected>0){
-      const [state]=await sql`SELECT yulik_private.memory(
-        ${uid}::bigint,'state',NULL,NULL,NULL,NULL) AS game`
-      if(state.game.completed || state.game.screen==='win' || state.game.best>0 && !state.game.today)
-        return res.status(200).json({...state.game,screen:'home',completed:true})
-    }
-    const [row]=await sql`SELECT yulik_private.memory(
-      ${uid}::bigint,${b.action}::text,${b.expected??null}::integer,
+    const owner=connection.username==='neondb_owner'
+    const daily=(action)=>sql`SELECT yulik_private.memory(
+      ${uid}::bigint,${action}::text,${b.expected??null}::integer,
       ${b.round??null}::uuid,${b.version??null}::integer,${b.pos??null}::integer
     ) AS game`
-    const g=row.game
+    // The day summary locks a completed game on Home. A retry from the
+    // result dialog may still use the remaining attempts in the round engine.
+    // Read the balance in the same transaction, after applying the action.
+    let g
+    if(owner && (b.action==='flip'||(b.action==='start' && b.expected>0))){
+      const [round,summary]=await sql.transaction([
+        sql`SELECT yulik_private.memory_round(
+          ${uid}::bigint,${b.action}::text,${b.expected??null}::integer,
+          ${b.round??null}::uuid,${b.version??null}::integer,${b.pos??null}::integer
+        ) AS game`,daily('state')
+      ])
+      g=round[0].game.error ? round[0].game : summary[0].game
+    }else{
+      const [row]=await daily(b.action)
+      g=row.game
+    }
+    if(!owner && g.completed) g.replayDisabled=true
     if(g.error) return fail(403,g.error)
     return res.status(200).json(g)
   } catch (err) {

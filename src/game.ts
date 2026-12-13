@@ -2,7 +2,7 @@ import { day } from './day'
 
 export const items = {
   mouse:'Мышка', apple:'Яблоко', cheese:'Сыр',
-  ball:'Теннисный мяч', lion:'Игрушечный лев', sock:'Носок'
+  ball:'Зелёный мяч с шипами', lion:'Игрушечный лев', sock:'Носок'
 }
 type Item = keyof typeof items
 export const limit = 3

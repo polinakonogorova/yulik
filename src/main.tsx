@@ -24,6 +24,7 @@ type Snapshot = Omit<Game,'deck'|'deadline'|'hideAt'> & {
   version:number
   remaining:number
   today?:Pick<typeof day,'title'|'body'|'day_no'|'days'>
+  replayDisabled?:boolean
   completed?:boolean
   available?:boolean
   ended?:boolean
@@ -64,6 +65,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
 
   const current=g.today??day
   const completed=g.completed??(screen==='win'||best>0)
+  const canRepeat=left>0 && !g.replayDisabled && !g.ended && g.available!==false
   const locked=g.ended?'Неделя завершена':completed?'Игра пройдена':!left?'Попытки закончились':
     g.available===false?'Пока недоступна':''
   async function request(command:object,returnHome=false){
@@ -87,7 +89,17 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       const time=performance.now()
       clock(time)
       const won=view.completed??(view.screen==='win'||view.best>0)
-      const showHome=returnHome && (view.screen!=='play'||won)
+      const showHome=returnHome && view.screen!=='play'
+      // The server clears a finished board. Keep only the pairs already revealed
+      // in this round, including the last pair just confirmed by the server.
+      if(!showHome && view.round===g.round && ['win','timeout','end'].includes(view.screen)){
+        const deck=[...view.deck]
+        for(let i=0;i<view.found.length;i+=2){
+          const a=view.found[i], b=view.found[i+1]
+          deck[a]=deck[b]=deck[a]??deck[b]??g.deck[a]??g.deck[b]
+        }
+        view.deck=deck
+      }
       set({...view,completed:won,screen:showHome?'home':view.screen,
         deadline:time+remaining,hideAt:hide?time+hide:0})
       setReady(true)
@@ -116,15 +128,16 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     }
   },[demo,screen,g.today?.day_no])
   const begin=()=>{
-    if(locked||busy||error) return
+    if(!canRepeat||busy||error) return
     if(!demo){void request({action:'start',expected:attempts});return}
     const time=performance.now()
     clock(time)
-    set({...start(g as Game,time),round:null,version:0})
+    set({...start(g as Game,time),completed,round:null,version:0})
   }
   function choose(pos:number){
     if(!demo){void request({action:'flip',round:g.round,version:g.version,pos});return}
-    set({...flip(g as Game,pos,performance.now()),round:null,version:0})
+    const next=flip(g as Game,pos,performance.now())
+    set({...next,completed:completed||next.screen==='win',round:null,version:0})
   }
   useEffect(()=>{
     if(screen!=='play'||error) return
@@ -155,8 +168,15 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     <p>{error} Время текущей попытки отсчитывает сервер.</p>
     <button disabled={busy} onClick={sync}>Обновить игру</button>
   </section>
-  if(!error&&(screen==='play'||screen==='rules')){
-    const seconds=screen==='rules'?day.duration_seconds:Math.max(0,Math.ceil((g.deadline-now)/1000))
+  function goHome(){
+    set(prev=>({...prev,completed,screen:'home',open:[],found:[],deck:Array(12).fill(null)}))
+    if(!demo) void loadHome()
+  }
+  if(!error && screen!=='home'){
+    const win=screen==='win', end=screen==='end'
+    const finished=win||end||screen==='timeout'
+    const seconds=finished?(win?score:0):screen==='rules'?day.duration_seconds:
+      Math.max(0,Math.ceil((g.deadline-now)/1000))
     return <main className="game">
       <h1>{current.title}</h1>
       <section className="stats">
@@ -169,7 +189,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
           const shown=item!==null&&(found||g.open.includes(i))
           return <button key={i} className={'card'+(shown?' shown':'')+(found?' found':'')}
             aria-label={shown?items[item]+(found?', пара найдена':''):'Карточка '+(i+1)}
-            disabled={screen==='rules'||busy||shown||!!g.hideAt}
+            disabled={screen!=='play'||busy||shown||!!g.hideAt}
             onClick={()=>choose(i)}>
             <span className="back"><img src="/art/dog.jpg" alt=""/></span>
             <span className="front">{shown&&<img src={'/art/'+item+'.svg'} alt=""/>}{found&&<i>✓</i>}</span>
@@ -183,51 +203,44 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
           <button disabled={busy} autoFocus onClick={begin}>Играть</button>
         </section>
       </div>}
+      {finished&&<div className="shade outcome">
+        <section className="panel" role="dialog" aria-modal="true" aria-labelledby="outcome-title">
+          <h2 id="outcome-title" className={end?'exhausted':''}>
+            {win?'Нашли! +'+coins(score):end?'Попытки закончились':'Время вышло!'}
+          </h2>
+          <p>{win?'Все пары на месте. А мышку я теперь спрячу получше. В зачёт идёт лучший результат.':
+            end?'Давай пока перекусим. Следующая игра откроется завтра в 12:00 по Москве.':
+            'Пока ты искал мышку, я проверил, где сыр. У тебя ещё '+(left===1?'одна попытка!':'две попытки!')}</p>
+          <div className={canRepeat?'actions pair':'actions'}>
+            {canRepeat&&<button autoFocus disabled={busy} onClick={begin}>Сыграть ещё раз</button>}
+            <button autoFocus={!canRepeat} disabled={busy} onClick={goHome}>Домой</button>
+          </div>
+        </section>
+      </div>}
     </main>
   }
 
-  const home=!!error||screen==='home', win=screen==='win', end=screen==='end'
-  const summary=win?'6 из 6 пар　·　Осталось '+count(score,'секунда','секунды','секунд'):
-    end?'3 из 3 попыток':pairs+' из 6 пар　·　'+(left===1?'Осталась 1 попытка':'Осталось 2 попытки')
-  function goHome(){
-    set(prev=>({...prev,completed,screen:'home'}))
-    if(!demo) void loadHome()
-  }
   function proceed(){
-    if(home){
-      if(ready&&!locked&&!error) set({...g,screen:'rules'})
-    }
-    else if(locked||win) goHome()
-    else begin()
+    if(ready&&!locked&&!error) set({...g,screen:'rules',open:[],found:[],deck:Array(12).fill(null)})
   }
-  return <main className={home?'home':'result'}>
+  return <main className="home">
     <header>
-      {!home&&<button type="button" disabled={busy} className="home-link" onClick={goHome} aria-label="Домой">
-        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <path d="M20 12H4m7-7-7 7 7 7" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/>
-        </svg>
-        Домой
-      </button>}
       <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>
     <div className="hero">
-      {home&&<Garland/>}
-      {home?<h1>Юлик,<br/>кушать!</h1>:<h1>{win?'Нашли!':end?'До завтра!':'Время вышло!'}</h1>}
-      <img className="dog" src={'/art/'+(home?'home.png':win?'win.png':'dog.jpg')} alt="Юлик"/>
-      {!home&&<img className="mouse" src="/art/mouse.svg" alt=""/>}
+      <Garland/>
+      <h1>Юлик,<br/>кушать!</h1>
+      <img className="dog" src="/art/home.png" alt="Юлик"/>
     </div>
-    {!home&&<div className="summary">{summary}</div>}
     <section className="panel">
-      {home&&<small>{ready?'ИГРА '+current.day_no+' ИЗ '+current.days:'ЮЛИК, КУШАТЬ!'}</small>}
-      <h2 className={win?"reward":""}>{home?(ready?current.title:'Игра дня'):win?coins(score):end?'Попытки закончились':'Ещё разок?'}</h2>
-      <p>{home?(!ready?(error||'Загружаем игру…'):current.body.replace("хочу мышь","хочу мышь")):win?'Все пары на месте. А мышку я теперь спрячу получше. Игра пройдена!':
-        end?'Давай пока перекусим. Следующая игра откроется завтра в 12:00 по Москве.':
-        'Пока ты искал мышку, я проверил, где сыр. У тебя ещё '+(left===1?'одна попытка!':'две попытки!')}</p>
+      <small>{ready?'ИГРА '+current.day_no+' ИЗ '+current.days:'ЮЛИК, КУШАТЬ!'}</small>
+      <h2>{ready?current.title:'Игра дня'}</h2>
+      <p>{!ready?(error||'Загружаем игру…'):current.body.replace("хочу мышь","хочу мышь")}</p>
       {error&&ready&&<p role="alert">{error}</p>}
       {error?<><button disabled={busy} onClick={loadHome}>{busy?'Обновляем…':'Обновить'}</button>
         {!ready&&<button className="try-demo" onClick={onDemo}>Демо без зачёта</button>}</>:
-        <button disabled={busy||(home&&(!ready||!!locked))} onClick={proceed}>
-          {home?(!ready?'Загрузка…':locked||'Где мышь?'):win||locked?'На главную':'Сыграть ещё раз'}
+        <button disabled={busy||!ready||!!locked} onClick={proceed}>
+          {!ready?'Загрузка…':locked||'Где мышь?'}
         </button>}
     </section>
   </main>
