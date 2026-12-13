@@ -9,7 +9,8 @@ export default async function handler(req,res){
   if(req.headers['sec-fetch-site']==='cross-site') return fail(403,'invalid')
   if(req.headers['content-type']?.split(';')[0].trim()!=='application/json') return fail(415,'invalid')
   if(Number(req.headers['content-length'])>16384) return fail(413,'invalid')
-  const {DATABASE_URL,TELEGRAM_BOT_TOKEN}=process.env
+  const {TELEGRAM_BOT_TOKEN}=process.env
+  const DATABASE_URL=process.env.DATABASE_URL || process.env.DB
   if(!DATABASE_URL || !TELEGRAM_BOT_TOKEN) return fail(503,'setup')
   let b
   try { b=req.body } catch { return fail(400,'invalid') }
@@ -17,8 +18,9 @@ export default async function handler(req,res){
   const uid=telegramId(b.initData,TELEGRAM_BOT_TOKEN)
   if(!uid) return fail(401,'auth')
   try {
-    // Refuse to run under a Neon owner or administrator account.
-    if(new URL(DATABASE_URL).username!=='yulik_api') return fail(503,'setup')
+    const connection=new URL(DATABASE_URL)
+    if(!['postgresql:','postgres:'].includes(connection.protocol) ||
+       !['neondb_owner','yulik_api'].includes(connection.username)) return fail(503,'setup')
     const sql=neon(DATABASE_URL,{fetchOptions:{signal:AbortSignal.timeout(7000)}})
     // Keep deployments on migration 002 from starting another round after a win.
     if(b.action==='start' && b.expected>0){

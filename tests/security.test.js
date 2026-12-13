@@ -136,3 +136,41 @@ test('Daily home, aggregate balance, zero-score win, exhausted attempts and no r
   assert.equal(next.available,false)
   assert.equal((await call(1,'start',0)).screen,'home')
 })
+
+test('Server uses the existing Neon owner connection only after Telegram validation',async t=>{
+  const {neonConfig}=await import('@neondatabase/serverless')
+  const original=neonConfig.fetchFunction
+  const env=process.env
+  t.after(()=>{neonConfig.fetchFunction=original;process.env=env})
+  const token='local-fixture'
+  const auth_date=String(Math.floor(Date.now()/1000))
+  const user=JSON.stringify({id:42})
+  const key=createHmac('sha256','WebAppData').update(token).digest()
+  const hash=createHmac('sha256',key).update('auth_date='+auth_date+'\nuser='+user).digest('hex')
+  const initData=new URLSearchParams({user,hash,auth_date}).toString()
+  const url='postgresql://neondb_owner:fixture@ep-test.example.invalid/neondb'
+  process.env={...env,TELEGRAM_BOT_TOKEN:token,DB:url}
+  delete process.env.DATABASE_URL
+  let calls=0
+  neonConfig.fetchFunction=async(_url,opts)=>{
+    calls++
+    const {query,params}=JSON.parse(opts.body)
+    assert.match(query,/yulik_private\.memory\(/)
+    assert.equal(String(params[0]),'42')
+    return Response.json({fields:[{name:'game',dataTypeID:3802}],rows:[[JSON.stringify({screen:'home',best:23})]]})
+  }
+  async function send(data){
+    const res={setHeader(){},status(n){this.code=n;return this},json(b){this.body=b}}
+    await handler({method:'POST',headers:{'content-type':'application/json'},body:{action:'state',initData:data}},res)
+    return res
+  }
+  assert.equal((await send('')).code,401)
+  assert.equal(calls,0)
+  assert.equal((await send(initData)).body.best,23)
+  process.env.DATABASE_URL=url
+  process.env.DB='invalid'
+  assert.equal((await send(initData)).code,200)
+  process.env.DATABASE_URL=url.replace('neondb_owner','unrelated')
+  assert.equal((await send(initData)).code,503)
+  assert.equal(calls,2)
+})
