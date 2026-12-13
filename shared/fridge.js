@@ -13,10 +13,3 @@ export function transfer(board,i,j){
   if(matched) cells.fill(-1,start,start+3)
   return {cells,matched,groups:7-cells.filter(x=>x!==-1).length/3}
 }
-export function suggestion(board){
-  for(let i=0;i<24;i++){
-    if(board[i]===-1) continue
-    for(let j=0;j<24;j++) if(transfer(board,i,j)?.matched) return [i,j]
-  }
-  return []
-}
