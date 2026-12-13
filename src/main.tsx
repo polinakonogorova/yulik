@@ -1,3 +1,4 @@
+import {Garland} from './Garland'
 import {useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {initial, start, tick, flip, items, limit, type Game} from './game'
@@ -210,6 +211,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>
     <div className="hero">
+      {home&&<Garland/>}
       {home?<h1>Юлик,<br/>кушать!</h1>:<h1>{win?'Нашли!':end?'До завтра!':'Время вышло!'}</h1>}
       <img className="dog" src={'/art/'+(home?'home.png':win?'win.png':'dog.jpg')} alt="Юлик"/>
       {!home&&<img className="mouse" src="/art/mouse.svg" alt=""/>}

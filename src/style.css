@@ -83,5 +83,28 @@ body{margin:0;background:#fff7e9}
 
 .panel button:disabled{background:#e4c8ab;color:#67523e;cursor:default;transform:none;filter:none}
 .panel .try-demo{background:transparent;color:var(--red);font-size:16px;height:32px}
-.home:has([role="alert"]),.home:has(.try-demo){height:auto;min-height:min(100dvh,650px)}
+.home:has([role="alert"]),.home:has(.try-demo){height:auto;min-height:max(540px,var(--viewport))}
 .home:has([role="alert"]) .hero,.home:has(.try-demo) .hero{min-height:200px}
+
+/* The lights end at the top of the game card. */
+.home{
+  --viewport:calc(100dvh - var(--top) - var(--bottom));
+  --extra:max(0px, (var(--viewport) - min(175vw + 90px,860px)) / 2);
+  height:max(540px,var(--viewport));
+  padding-block:calc(16px + var(--extra));
+}
+.garland{position:absolute;inset:calc(-52px - var(--extra)) -16px 0;pointer-events:none;user-select:none}
+.strand{position:absolute;top:0;left:0;width:27%;height:100%;overflow:visible}
+.strand:last-child{left:auto;right:0;transform:scaleX(-1);top:-5px}
+@media(max-width:360px),(max-height:580px){.bulb{transform:scale(.84)}}
+.aura{opacity:.22;filter:blur(6px)}
+@media(prefers-reduced-motion:no-preference){
+  .aura{animation:light-glow 3.4s ease-in-out infinite}
+  .bulb{animation:light-warmth 3.4s ease-in-out infinite}
+  .strand:last-child{--phase:-1.3s}
+  .strand>svg:nth-child(3n){--offset:-1.1s}
+  .strand>svg:nth-child(3n + 1){--offset:-2.2s}
+  .bulb,.aura{animation-delay:calc(var(--phase,0s) + var(--offset,0s))}
+}
+@keyframes light-glow{0%,100%{opacity:.06}45%{opacity:.52}70%{opacity:.18}}
+@keyframes light-warmth{0%,100%{filter:brightness(.94)}45%{filter:brightness(1.19)}}
