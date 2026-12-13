@@ -175,7 +175,7 @@ test('Server uses the existing Neon owner connection only after Telegram validat
   assert.equal(calls,2)
 })
 
-test('Replay and day two: authorization, tray, retries, best score and deadline',async t=>{
+test('Three days: authorization, tray, swaps, retries, best score and deadline',async t=>{
   const {neonConfig}=await import('@neondatabase/serverless')
   const original=neonConfig.fetchFunction
   const env=process.env
@@ -268,4 +268,39 @@ test('Replay and day two: authorization, tray, retries, best score and deadline'
   assert.equal(game.screen,'end')
   assert.equal(game.picked.length,0)
   assert.equal((await start2(2)).screen,'end')
+
+  const {opening,hint,matches}=await import('../shared/apples.js')
+  const start3=expected=>send({action:'appleStart',expected})
+  const balance=game.best
+  await db.exec("INSERT INTO polly_games VALUES(3,'memory',60,true,'Day 3','About')")
+  assert.equal((await start3(0)).today.day_no,2)
+  await db.exec("UPDATE polly_users SET joined_at=joined_at-interval '24 hours'")
+  assert.equal((await send({action:'state'})).available,true)
+  game=await start3(0)
+  assert.deepEqual(game.cells,opening)
+  assert.equal((await start3(0)).round,game.round)
+  const move={action:'swap',round:game.round,version:0,pos:7,target:13}
+  assert.equal(validBody({...move,initData,apples:12}),false)
+  assert.equal(validBody({...move,initData,pos:5,target:6}),false)
+  assert.equal((await send({...move,pos:0,target:1})).version,0)
+  game=await send(move)
+  assert.ok(game.apples>=3)
+  assert.deepEqual((await send(move)).cells,game.cells)
+  assert.deepEqual((await send({action:'state'})).cells,game.cells)
+  for(let n=0;n<100&&game.screen==='play';n++){
+    assert.equal(matches(game.cells).size,0)
+    const [pos,target]=hint(game.cells)
+    await db.exec("UPDATE polly_attempts SET last_move=now()-interval '1 second' WHERE day_no=3")
+    game=await send({...move,pos,target,version:game.version})
+  }
+  assert.equal(game.screen,'win')
+  assert.equal(game.best,balance+game.score)
+  assert.equal(game.apples,12)
+  assert.equal((await send({action:'state'})).completed,true)
+  for(const expected of [1,2]){
+    assert.equal((await start3(expected)).attempts,expected+1)
+    await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
+    assert.equal((await send({action:'state'})).screen,expected===1?'timeout':'end')
+  }
+  assert.equal((await start3(2)).screen,'end')
 })

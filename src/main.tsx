@@ -1,3 +1,5 @@
+import {Orchard,third} from './Orchard'
+import {opening,deal,swap} from '../shared/apples.js'
 import {Triple,second} from './Triple'
 import {layout,trayFor} from '../shared/triples.js'
 import {Garland} from './Garland'
@@ -26,6 +28,8 @@ type Snapshot = Omit<Game,'deck'|'deadline'|'hideAt'> & {
   version:number
   remaining:number
   today?:Pick<typeof day,'title'|'body'|'day_no'|'days'>
+  cells?:number[]
+  apples?:number
   foods?:number[]
   picked?:number[]
   frozen?:number
@@ -59,7 +63,7 @@ function App(){
 
 function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const [g,set]=useState<View>(()=>({...initial(),round:null,version:0,
-    today:demo&&new URLSearchParams(location.search).get('day')==='2'?second:undefined}))
+    today:demo?[second,third].find(d=>String(d.day_no)===new URLSearchParams(location.search).get('day')):undefined}))
   const [now,clock]=useState(performance.now())
   const [error,setError]=useState('')
   const [ready,setReady]=useState(demo)
@@ -70,7 +74,9 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const pairs=g.found.length/2
 
   const triple=g.today?.day_no===2
-  const current=triple?second:g.today??day
+  const apple=g.today?.day_no===3
+  const cells=g.cells??opening, apples=g.apples??0
+  const current=apple?third:triple?second:g.today??day
   const foods=g.foods??layout, picked=g.picked??[]
   const tray=trayFor(foods,picked)
   const triples=(picked.length-tray.length)/3
@@ -139,10 +145,13 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   },[demo,screen,g.today?.day_no])
   const begin=()=>{
     if(!canRepeat||busy||error) return
-    if(!demo){void request({action:triple?'tripleStart':'start',expected:attempts});return}
+    if(!demo){void request({action:apple?'appleStart':triple?'tripleStart':'start',expected:attempts});return}
     const time=performance.now()
     clock(time)
-    if(triple){
+    if(apple){
+      set({...g,screen:'play',deadline:time+60000,attempts:attempts+1,
+        score:0,cells:deal(attempts),apples:0,version:0})
+    }else if(triple){
       const foods=[...layout]
       if(attempts) for(let i=foods.length-1;i>0;i--){
         const j=Math.floor(Math.random()*(i+1))
@@ -151,6 +160,16 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       set({...g,screen:'play',deadline:time+60000,attempts:attempts+1,
         score:0,foods,picked:[],frozen:undefined})
     }else set({...start(g as Game,time),completed,round:null,version:0})
+  }
+  function move(pos:number,target:number){
+    if(!demo){void request({action:'swap',round:g.round,version:g.version,pos,target});return}
+    const ms=g.deadline-performance.now()
+    if(ms<=0||screen!=='play') return
+    const next=swap(cells,apples,pos,target)
+    if(!next) return
+    const score=Math.floor(ms/1000)
+    set({...g,...next,version:g.version+1,...(next.apples===12?
+      {screen:'win' as const,score,best:Math.max(best,score),completed:true}:{})})
   }
   function choose(pos:number){
     if(!demo){void request({action:triple?'pick':'flip',round:g.round,version:g.version,pos});return}
@@ -208,13 +227,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     const seconds=finished?(win?score:g.frozen??0):screen==='rules'?day.duration_seconds:
       Math.max(0,Math.ceil((g.deadline-now)/1000))
     const full=tray.length===7
-    return <main className={triple?'game second':'game'}>
+    return <main className={apple?'game second third':triple?'game second':'game'}>
       <h1>{current.title}</h1>
       <section className="stats">
         <div>Время <b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</b></div>
-        <div>{triple?'Тройки':'Пары'} <b>{triple?triples+' / 8':pairs+' / 6'}</b></div>
+        <div>{apple?'Яблоки':triple?'Тройки':'Пары'} <b>{apple?apples+' / 12':triple?triples+' / 8':pairs+' / 6'}</b></div>
       </section>
-      {triple?<Triple foods={foods} picked={picked} tray={tray}
+      {apple?<Orchard cells={cells} first={attempts<=1&&g.version===0}
+        disabled={screen!=='play'||busy} move={move}/>:triple?<Triple foods={foods} picked={picked} tray={tray}
         disabled={screen!=='play'||busy} choose={choose}/>:<section className="board" aria-label="Игровое поле">
         {g.deck.map((item,i)=>{
           const found=g.found.includes(i)
@@ -231,7 +251,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {screen==='rules'&&<div className="shade">
         <section className="panel" role="dialog" aria-modal="true" aria-label="Как играть?">
           <h2>Как играть?</h2>
-          <p>{triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
+          <p>{apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
             'Открывай по две карточки и ищи пары. За каждую полную секунду в запасе получишь юликс.'}</p>
           <button disabled={busy} autoFocus onClick={begin}>Играть</button>
         </section>
@@ -239,9 +259,15 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {finished&&<div className="shade outcome">
         <section className="panel" role="dialog" aria-modal="true" aria-labelledby="outcome-title">
           <h2 id="outcome-title" className={end?'exhausted':''}>
-            {win?(triple?'Чисто! +':'Нашли! +')+coins(score):end?'Попытки закончились':full?'Лоток забит!':'Время вышло!'}
+            {apple&&win?'Дело раскрыто!':win?(triple?'Чисто! +':'Нашли! +')+coins(score):end?'Попытки закончились':full?'Лоток забит!':'Время вышло!'}
           </h2>
-          <p>{triple&&!end?(
+          <p>{apple?(
+            win?'Все 12 яблок на месте. А вот куда делась шарлотка, я не знаю. Честно. +'+coins(score)+'!':
+            end?'На сегодня следствие окончено. Новое задание завтра в 12:00 по Москве.':
+            'Нашли '+count(apples,'яблоко','яблока','яблок')+' из 12. '+
+            (apples===9?'Ещё три где-то между кухней и прихожей. ':'Поищи ещё между кухней и прихожей. ')+
+            (left===1?'Осталась одна попытка.':'Осталось две попытки.')
+          ):triple&&!end?(
             win?'Все 8 троек собраны. Полина, можешь убирать пылесос обратно в шкаф.':
             full?'Я бы ещё съел, но места нет. Попробуй сначала собрать три одинаковых продукта.':
             'Пока я выбирал между сыром и тортом, минута пролетела. Ещё разок?'
@@ -258,14 +284,15 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   }
 
   function proceed(){
-    if(ready&&!locked&&!error) set({...g,screen:'rules',foods:undefined,picked:[],frozen:undefined,open:[],found:[],deck:Array(12).fill(null)})
+    if(ready&&!locked&&!error) set({...g,screen:'rules',cells:undefined,apples:0,version:0,foods:undefined,picked:[],frozen:undefined,open:[],found:[],deck:Array(12).fill(null)})
   }
-  return <main className={triple?'home second':'home'}>
+  return <main className={apple?'home second third':triple?'home second':'home'}>
     <header>
       <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>
     <div className="hero">
       <Garland/>
+      {apple&&<img className="home-apple" src="/art/apple/home.svg" alt=""/>}
       <h1>Юлик,<br/>кушать!</h1>
       <img className="dog" src="/art/home.png" alt="Юлик"/>
     </div>
@@ -277,7 +304,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {error?<><button disabled={busy} onClick={loadHome}>{busy?'Обновляем…':'Обновить'}</button>
         {!ready&&<button className="try-demo" onClick={onDemo}>Демо без зачёта</button>}</>:
         <button disabled={busy||!ready||!!locked} onClick={proceed}>
-          {!ready?'Загрузка…':locked||(triple?'Играть':'Где мышь?')}
+          {!ready?'Загрузка…':locked||(apple||triple?'Играть':'Где мышь?')}
         </button>}
     </section>
   </main>

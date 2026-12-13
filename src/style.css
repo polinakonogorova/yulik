@@ -132,3 +132,27 @@ body{margin:0;background:#fff7e9}
 }
 .home.second .dog{height:60%;bottom:-2.3%}
 .home.second h1{line-height:.83;top:2%;font-size:min(19.8cqw,19.5cqh)}
+
+.home-apple{position:absolute;width:12.7%;right:11.5%;bottom:-1%;transform:rotate(8deg);z-index:1}
+.third.game h1{font-size:min(10vw,46px)}
+.third .shade:not(.outcome){padding:16px}
+.orchard{flex:1;min-height:0;container-type:size;display:grid;place-items:center;touch-action:none;user-select:none;-webkit-touch-callout:none}
+.orchard>div{width:min(100cqw,75.84746cqh);aspect-ratio:358/472;display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(8,1fr);gap:1.453% 2.235%}
+.orchard button{height:auto;position:relative;background:#fffcf6;border-radius:28%;box-shadow:inset 0 0 0 1.5px var(--peach);touch-action:none}
+.orchard .suggested{box-shadow:inset 0 0 0 2.5px #d46e2b}
+.orchard .selected,.orchard .matched{background:var(--gold);box-shadow:inset 0 0 0 2px #d46e2b}
+.orchard .food{inset:7.55%}
+.orchard .food-2 img{left:8.1%;height:85.14%}
+.orchard .food-7 img{height:74%;top:15%;left:4%}
+.orchard .food-4 img{top:10%}
+.orchard .food-4 img+img{top:20%}
+.orchard .food-6 img{top:6%;height:84.65%}
+.orchard .food-8 img{top:8.55%;height:82.72%}
+@media(prefers-reduced-motion:no-preference){
+  .orchard .matched .food{animation:collect .27s ease-in both}
+  @keyframes collect{50%{transform:scale(1.09)}100%{transform:scale(.3);opacity:0}}
+}
+.third .outcome{padding:16px}
+.home.third .dog{height:56.5%}
+.home.third h1{left:-5%;line-height:.77}
+.home.third .home-apple{bottom:-.5%}

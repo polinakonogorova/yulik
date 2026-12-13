@@ -1,3 +1,4 @@
+import {apple} from '../server/apple.js'
 import {triple} from '../server/triple.js'
 import {neon} from '@neondatabase/serverless'
 import {telegramId,validBody} from '../server/auth.js'
@@ -32,7 +33,10 @@ export default async function handler(req,res){
     // result dialog may still use the remaining attempts in the round engine.
     // Read the balance in the same transaction, after applying the action.
     let g
-    if(b.action==='tripleStart'||b.action==='pick'){
+    if(b.action==='appleStart'||b.action==='swap'){
+      if(!owner) return fail(503,'setup')
+      g=await apple(sql,uid,b,daily)
+    }else if(b.action==='tripleStart'||b.action==='pick'){
       if(!owner) return fail(503,'setup')
       g=await triple(sql,uid,b,daily)
     }else if(owner && (b.action==='flip'||(b.action==='start' && b.expected>0))){
@@ -46,7 +50,8 @@ export default async function handler(req,res){
     }else{
       const [row]=await daily(b.action)
       g=row.game
-      if(owner && g.today?.day_no===2) g=await triple(sql,uid,b,daily)
+      if(owner && g.today?.day_no===3) g=await apple(sql,uid,b,daily)
+      else if(owner && g.today?.day_no===2) g=await triple(sql,uid,b,daily)
     }
     if(!owner && g.completed) g.replayDisabled=true
     if(g.error) return fail(403,g.error)
