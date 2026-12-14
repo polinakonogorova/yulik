@@ -26,13 +26,13 @@ export function validBody(b){
   if(!b || typeof b!=='object' || Array.isArray(b)) return false
   const keys=Object.keys(b).sort().join(',')
   if(b.action==='state') return keys==='action,initData'
-  if(b.action==='cookieStart'||b.action==='start'||b.action==='tripleStart'||b.action==='appleStart'||b.action==='fridgeStart') return keys==='action,expected,initData' &&
+  if(b.action==='furnitureStart'||b.action==='cookieStart'||b.action==='start'||b.action==='tripleStart'||b.action==='appleStart'||b.action==='fridgeStart') return keys==='action,expected,initData' &&
     Number.isInteger(b.expected)&&b.expected>=0&&b.expected<3
   const move=(b.action==='swap'||b.action==='transfer')
     ? keys==='action,initData,pos,round,target,version' &&
       (b.action==='swap'?adjacent:slots)(b.pos,b.target)
-    : (b.action==='flip'||b.action==='pick'||b.action==='cookiePick') && keys==='action,initData,pos,round,version' &&
-    Number.isInteger(b.pos)&&b.pos>=0&&b.pos<(b.action==='flip'?12:24)
+    : (b.action==='furnitureFlip'||b.action==='flip'||b.action==='pick'||b.action==='cookiePick') && keys==='action,initData,pos,round,version' &&
+    Number.isInteger(b.pos)&&b.pos>=0&&b.pos<(['flip','furnitureFlip'].includes(b.action)?12:24)
   return move && Number.isInteger(b.version)&&b.version>=0&&b.version<1000 &&
     typeof b.round==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(b.round)
 }

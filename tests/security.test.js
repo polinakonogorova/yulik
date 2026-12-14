@@ -175,7 +175,7 @@ test('Server uses the existing Neon owner connection only after Telegram validat
   assert.equal(calls,2)
 })
 
-test('Five days: authorization, tray, shelves, swaps, retries, best score and deadline',async t=>{
+test('Six days: authorization, tray, shelves, swaps, retries, best score and deadline',async t=>{
   const {neonConfig}=await import('@neondatabase/serverless')
   const original=neonConfig.fetchFunction
   const env=process.env
@@ -368,4 +368,53 @@ test('Five days: authorization, tray, shelves, swaps, retries, best score and de
   await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
   assert.equal((await send({action:'state'})).screen,'end')
   assert.equal((await start5(2)).screen,'end')
+
+  const start6=expected=>send({action:'furnitureStart',expected})
+  await db.exec("INSERT INTO polly_games VALUES(6,'triple_match',60,true,'Day 6','About')")
+  assert.equal((await start6(0)).today.day_no,5)
+  await db.exec("UPDATE polly_users SET joined_at=joined_at-interval '24 hours'")
+  const day6=await send({action:'state'})
+  assert.equal(day6.today.day_no,6)
+  assert.equal(day6.available,true)
+  game=await start6(0)
+  assert.equal(game.screen,'play')
+  assert.equal((await start6(0)).round,game.round)
+  assert.deepEqual(game.deck,Array(12).fill(null))
+  const {board}=(await db.query("SELECT board FROM polly_attempts WHERE day_no=6")).rows[0]
+  assert.equal(new Set(board).size,6)
+  const click={action:'furnitureFlip',pos:0,version:0,round:game.round}
+  assert.equal(validBody({...click,initData,pos:12}),false)
+  assert.equal(validBody({...click,initData,score:60}),false)
+  const reveal=async pos=>{
+    await db.exec("UPDATE polly_attempts SET last_move=now()-interval '1 second' WHERE day_no=6 AND status='playing'")
+    game=await send({...click,pos,version:game.version})
+  }
+  await reveal(0)
+  assert.equal(game.deck.filter(Boolean).length,1)
+  assert.deepEqual((await send({...click,pos:1})).open,[0])
+  await reveal(0)
+  assert.equal(game.version,1)
+  await reveal(board.findIndex(x=>x!==board[0]))
+  assert.ok(game.hide>0)
+  assert.equal(game.deck.filter(Boolean).length,2)
+  await reveal(3)
+  assert.equal(game.version,2)
+  await db.exec("UPDATE polly_attempts SET hide_at=now()-interval '1 second' WHERE day_no=6")
+  assert.equal((await send({action:'state'})).deck.filter(Boolean).length,0)
+  for(const type of new Set(board)){
+    await reveal(board.indexOf(type))
+    await reveal(board.lastIndexOf(type))
+    assert.deepEqual((await send({action:'state'})).found,game.found)
+  }
+  assert.equal(game.screen,'win')
+  assert.equal(game.completed,true)
+  assert.equal(game.best,day6.best+game.score)
+  assert.equal(game.found.length,12)
+  assert.equal(game.deck.filter(Boolean).length,0)
+  for(const expected of [1,2]){
+    assert.equal((await start6(expected)).attempts,expected+1)
+    await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
+    assert.equal((await send({action:'state'})).screen,expected===1?'timeout':'end')
+  }
+  assert.equal((await start6(2)).screen,'end')
 })

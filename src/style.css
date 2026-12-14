@@ -175,3 +175,13 @@ body{margin:0;background:#fff7e9}
 .bakery .snow button{border:0;box-shadow:inset 0 0 0 1.5px var(--peach)}
 .bakery .snow button.empty{box-shadow:none}
 .bakery .snow .cookie{inset:2%}
+
+.home.third.furniture .dog{height:60%}
+.home.furniture .panel p{max-width:18.3em}
+.furniture .shade{z-index:1}
+.furniture .front img{width:var(--piece,60px);height:auto;object-fit:contain}
+.furniture .front img[src$="/stool.svg"]{--piece:46px}
+.furniture .front img[src$="/square.svg"]{--piece:58px}
+.furniture .front img[src$="/chair.svg"]{--piece:52px}
+.furniture .front img[src$="/console.svg"],.furniture .front img[src$="/armchair.svg"]{--piece:65px}
+.furniture .front img[src$="/round.svg"]{--piece:62px}

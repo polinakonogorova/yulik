@@ -8,7 +8,7 @@ import {cookies,layout,trayFor} from '../shared/triples.js'
 import {Garland} from './Garland'
 import {useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
-import {initial, start, tick, flip, items, limit, type Game} from './game'
+import {initial, start, tick, flip, items, sixth, limit, type Game} from './game'
 import {day} from './day'
 import '@fontsource/caveat/700.css'
 import '@fontsource/golos-text/400.css'
@@ -67,7 +67,7 @@ function App(){
 
 function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const [g,set]=useState<View>(()=>({...initial(),round:null,version:0,
-    today:demo?[second,third,fourth,fifth].find(d=>String(d.day_no)===new URLSearchParams(location.search).get('day')):undefined}))
+    today:demo?[second,third,fourth,fifth,sixth].find(d=>String(d.day_no)===new URLSearchParams(location.search).get('day')):undefined}))
   const [now,clock]=useState(performance.now())
   const [error,setError]=useState('')
   const [ready,setReady]=useState(demo)
@@ -77,6 +77,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const left=limit-attempts
   const pairs=g.found.length/2
 
+  const tables=g.today?.day_no===6
   const bakery=g.today?.day_no===5
   const triple=bakery||g.today?.day_no===2
   const initialFoods=bakery?cookies:layout
@@ -84,7 +85,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const groups=g.groups??0
   const apple=g.today?.day_no===4
   const cells=g.cells??(fridge?shelves:opening), apples=g.apples??0
-  const current=bakery?fifth:fridge?third:apple?fourth:triple?second:g.today??day
+  const current=tables?sixth:bakery?fifth:fridge?third:apple?fourth:triple?second:g.today??day
   const foods=g.foods??initialFoods, picked=g.picked??[]
   const tray=trayFor(foods,picked)
   const triples=(picked.length-tray.length)/3
@@ -153,7 +154,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   },[demo,screen,g.today?.day_no])
   const begin=()=>{
     if(!canRepeat||busy||error) return
-    if(!demo){void request({action:bakery?'cookieStart':fridge?'fridgeStart':apple?'appleStart':triple?'tripleStart':'start',expected:attempts});return}
+    if(!demo){void request({action:tables?'furnitureStart':bakery?'cookieStart':fridge?'fridgeStart':apple?'appleStart':triple?'tripleStart':'start',expected:attempts});return}
     const time=performance.now()
     clock(time)
     if(apple||fridge){
@@ -167,7 +168,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       }
       set({...g,screen:'play',deadline:time+60000,attempts:attempts+1,
         score:0,foods,picked:[],frozen:undefined})
-    }else set({...start(g as Game,time),completed,round:null,version:0})
+    }else set({...start(g as Game,time,tables),today:g.today,completed,round:null,version:0})
   }
   function move(pos:number,target:number){
     if(!demo){void request({action:fridge?'transfer':'swap',round:g.round,version:g.version,pos,target});return}
@@ -180,7 +181,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {screen:'win' as const,score,best:Math.max(best,score),completed:true}:{})})
   }
   function choose(pos:number){
-    if(!demo){void request({action:bakery?'cookiePick':triple?'pick':'flip',round:g.round,version:g.version,pos});return}
+    if(!demo){void request({action:tables?'furnitureFlip':bakery?'cookiePick':triple?'pick':'flip',round:g.round,version:g.version,pos});return}
     if(triple){
       const ms=g.deadline-performance.now()
       if(ms<=0||picked.includes(pos)||screen!=='play') return
@@ -236,7 +237,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       Math.max(0,Math.ceil((g.deadline-now)/1000))
     const full=tray.length===7
     const result=bakery&&finished?cookieResult(win,end,tray,coins(score)):null
-    return <main className={bakery?'game second bakery':fridge?'game second third cold':apple?'game second third':triple?'game second':'game'}>
+    return <main className={tables?'game furniture':bakery?'game second bakery':fridge?'game second third cold':apple?'game second third':triple?'game second':'game'}>
       <h1>{current.title}</h1>
       <section className="stats">
         <div>Время <b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</b></div>
@@ -253,14 +254,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
             disabled={screen!=='play'||busy||shown||!!g.hideAt}
             onClick={()=>choose(i)}>
             <span className="back"><img src="/art/dog.jpg" alt=""/></span>
-            <span className="front">{shown&&<img src={'/art/'+item+'.svg'} alt=""/>}{found&&<i>✓</i>}</span>
+            <span className="front">{shown&&<img src={(tables?'/art/furniture/':'/art/')+item+'.svg'} alt=""/>}{found&&<i>✓</i>}</span>
           </button>
         })}
       </section>}
       {screen==='rules'&&<div className="shade">
         <section className="panel" role="dialog" aria-modal="true" aria-label="Как играть?">
           <h2>Как играть?</h2>
-          <p>{bakery?'Нажимай на печенье. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если все 7 мест заняты, а тройки нет, игра окончена.':fridge?'Перетаскивай продукты на свободные места. Три одинаковых на одной полке исчезнут. Освободи все полки за минуту!':apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
+          <p>{tables?'Открывай по две карточки и ищи одинаковую мебель. Собери 6 пар за минуту.':bakery?'Нажимай на печенье. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если все 7 мест заняты, а тройки нет, игра окончена.':fridge?'Перетаскивай продукты на свободные места. Три одинаковых на одной полке исчезнут. Освободи все полки за минуту!':apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
             'Открывай по две карточки и ищи пары. За каждую полную секунду в запасе получишь юликс.'}</p>
           <button disabled={busy} autoFocus onClick={begin}>Играть</button>
         </section>
@@ -268,9 +269,13 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {finished&&<div className="shade outcome">
         <section className="panel" role="dialog" aria-modal="true" aria-labelledby="outcome-title">
           <h2 id="outcome-title" className={end?'exhausted':fridge&&win?'tidy':''}>
-            {result?result[0]:apple&&win?'Дело раскрыто!':win?(fridge?'Порядок! +':triple?'Чисто! +':'Нашли! +')+coins(score):end?'Попытки закончились':full?'Лоток забит!':'Время вышло!'}
+            {result?result[0]:apple&&win?'Дело раскрыто!':win?(tables?'Готово! +':fridge?'Порядок! +':triple?'Чисто! +':'Нашли! +')+coins(score):end?'Попытки закончились':full?'Лоток забит!':'Время вышло!'}
           </h2>
-          <p>{result?result[1]:fridge?fridgeResult(win,end,left,groups):apple?(
+          <p>{tables?(
+            win?'Полина, я всё расставил. Красное кресло у окна уже занято. Мной.':
+            end?'На сегодня всё. Завтра открываем кафе. Я уже занял тебе столик!':
+            'Кажется, я слишком долго выбирал кресло. У нас ещё '+(left===1?'одна попытка!':'две попытки!')
+          ):result?result[1]:fridge?fridgeResult(win,end,left,groups):apple?(
             win?'Все 12 яблок на месте. А вот куда делась шарлотка, я не знаю. Честно. +'+coins(score)+'!':
             end?'На сегодня следствие окончено. Новое задание завтра в 12:00 по Москве.':
             'Нашли '+count(apples,'яблоко','яблока','яблок')+' из 12. '+
@@ -295,7 +300,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   function proceed(){
     if(ready&&!locked&&!error) set({...g,screen:'rules',cells:undefined,groups:0,apples:0,version:0,foods:undefined,picked:[],frozen:undefined,open:[],found:[],deck:Array(12).fill(null)})
   }
-  return <main className={bakery?'home second third bakery':fridge?'home second third cold':apple?'home second third':triple?'home second':'home'}>
+  return <main className={tables?'home second third furniture':bakery?'home second third bakery':fridge?'home second third cold':apple?'home second third':triple?'home second':'home'}>
     <header>
       <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>
@@ -313,7 +318,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {error?<><button disabled={busy} onClick={loadHome}>{busy?'Обновляем…':'Обновить'}</button>
         {!ready&&<button className="try-demo" onClick={onDemo}>Демо без зачёта</button>}</>:
         <button disabled={busy||!ready||!!locked} onClick={proceed}>
-          {!ready?'Загрузка…':locked||(fridge||apple||triple?'Играть':'Где мышь?')}
+          {!ready?'Загрузка…':locked||(tables||fridge||apple||triple?'Играть':'Где мышь?')}
         </button>}
     </section>
   </main>

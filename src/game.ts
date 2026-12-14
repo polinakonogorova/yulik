@@ -1,12 +1,18 @@
+import {furniture} from '../shared/furniture.js'
 import { day } from './day'
 
-export const items = {
+const firstItems = {
   mouse:'Мышка', apple:'Яблоко', cheese:'Сыр',
   ball:'Зелёный мяч с шипами', lion:'Игрушечный лев', sock:'Носок'
 }
+export const items={...firstItems,...furniture}
+export const sixth={
+  day_no:6,days:7,title:'Столики и стулики',
+  body:'Полина хочет интерьер в стиле олд мани. Не знаю, сколько у нас там осталось мани, но давайте попробуем.'
+}
 type Item = keyof typeof items
 export const limit = 3
-export const faces = Object.keys(items) as Item[]
+export const faces = Object.keys(firstItems) as Item[]
 export type Game = {
   screen:'home'|'rules'|'play'|'win'|'timeout'|'end'
   deck: Item[]
@@ -24,9 +30,10 @@ export function initial(): Game {
     deadline:0,hideAt:0,attempts:0,score:0,best:0}
 }
 
-export function start(g:Game, now:number):Game {
+export function start(g:Game, now:number, tables=false):Game {
   if(g.attempts >= limit || !['rules','timeout','win'].includes(g.screen)) return g
   const next = initial()
+  if(tables) next.deck=Object.keys(furniture).flatMap(id=>[id,id]) as Item[]
   for(let i=next.deck.length-1;i>0;i--){
     const j = Math.floor(Math.random()*(i+1))
     const temp = next.deck[i]

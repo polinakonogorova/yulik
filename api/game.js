@@ -1,3 +1,4 @@
+import {furnitureRound} from '../server/furniture.js'
 import {boardGame} from '../server/apple.js'
 import {triple} from '../server/triple.js'
 import {neon} from '@neondatabase/serverless'
@@ -33,7 +34,10 @@ export default async function handler(req,res){
     // result dialog may still use the remaining attempts in the round engine.
     // Read the balance in the same transaction, after applying the action.
     let g
-    if(['appleStart','swap','fridgeStart','transfer'].includes(b.action)){
+    if(b.action==='furnitureStart'||b.action==='furnitureFlip'){
+      if(!owner) return fail(503,'setup')
+      g=await furnitureRound(sql,uid,b,daily)
+    }else if(['appleStart','swap','fridgeStart','transfer'].includes(b.action)){
       if(!owner) return fail(503,'setup')
       g=await boardGame(sql,uid,b,daily,['appleStart','swap'].includes(b.action)?4:3)
     }else if(['tripleStart','pick','cookieStart','cookiePick'].includes(b.action)){
@@ -50,7 +54,8 @@ export default async function handler(req,res){
     }else{
       const [row]=await daily(b.action)
       g=row.game
-      if(owner && [3,4].includes(g.today?.day_no)) g=await boardGame(sql,uid,b,daily,g.today.day_no)
+      if(owner && g.today?.day_no===6) g=await furnitureRound(sql,uid,b,daily)
+      else if(owner && [3,4].includes(g.today?.day_no)) g=await boardGame(sql,uid,b,daily,g.today.day_no)
       else if(owner && [2,5].includes(g.today?.day_no)) g=await triple(sql,uid,b,daily,g.today.day_no)
     }
     if(!owner && g.completed) g.replayDisabled=true
