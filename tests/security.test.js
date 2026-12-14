@@ -175,7 +175,7 @@ test('Server uses the existing Neon owner connection only after Telegram validat
   assert.equal(calls,2)
 })
 
-test('Six days: authorization, tray, shelves, swaps, retries, best score and deadline',async t=>{
+test('Seven days: authorization, tray, shelves, swaps, retries, best score and deadline',async t=>{
   const {neonConfig}=await import('@neondatabase/serverless')
   const original=neonConfig.fetchFunction
   const env=process.env
@@ -417,4 +417,46 @@ test('Six days: authorization, tray, shelves, swaps, retries, best score and dea
     assert.equal((await send({action:'state'})).screen,expected===1?'timeout':'end')
   }
   assert.equal((await start6(2)).screen,'end')
+
+  const {feast}=await import('../shared/triples.js')
+  const start7=expected=>send({action:'feastStart',expected})
+  await db.exec("INSERT INTO polly_games VALUES(7,'memory',60,true,'Day 7','About')")
+  assert.equal((await start7(0)).today.day_no,6)
+  await db.exec("UPDATE polly_users SET joined_at=joined_at-interval '24 hours'")
+  const day7=await send({action:'state'})
+  assert.equal(day7.today.day_no,7)
+  assert.equal(day7.available,true)
+  game=await start7(0)
+  assert.deepEqual(game.foods,feast)
+  assert.equal((await start7(0)).round,game.round)
+  const first7={action:'feastPick',pos:0,version:0,round:game.round}
+  assert.equal(validBody({...first7,initData,pos:24}),false)
+  assert.equal(validBody({...first7,initData,score:60}),false)
+  const take=async pos=>{
+    await db.exec("UPDATE polly_attempts SET last_move=now()-interval '1 second' WHERE day_no=7 AND status='playing'")
+    game=await send({...first7,pos,round:game.round,version:game.version})
+  }
+  await take(0)
+  assert.deepEqual((await send({...first7,pos:1})).picked,[0])
+  await take(0)
+  assert.deepEqual((await send({action:'state'})).picked,[0])
+  for(const i of [1,2,3,4,5,6]) await take(i)
+  assert.equal(game.screen,'timeout')
+  assert.ok(game.frozen>0)
+  game=await start7(1)
+  for(const type of new Set(game.foods))
+    for(const [i,id] of game.foods.entries()) if(id===type) await take(i)
+  assert.equal(game.screen,'win')
+  const total=day7.best+game.score
+  assert.equal(game.best,total)
+  assert.equal((await send({action:'state'})).completed,true)
+  game=await start7(2)
+  await db.exec("UPDATE polly_attempts SET started_at=now()-interval '70 seconds',deadline=now()-interval '10 seconds' WHERE status='playing'")
+  assert.equal((await send({action:'state'})).screen,'end')
+  assert.equal((await start7(2)).screen,'end')
+  await db.exec("UPDATE polly_users SET joined_at=joined_at-interval '24 hours'")
+  const afterWeek=await send({action:'state'})
+  assert.equal(afterWeek.ended,true)
+  assert.equal(afterWeek.available,false)
+  assert.equal(afterWeek.best,total)
 })

@@ -1,3 +1,4 @@
+import {feastPositions} from './Feast'
 import {Cookie,cookieNames,cookiePositions} from './Cookies'
 export const second={
   day_no:2,days:7,title:'Я хочу быть пылесосом',
@@ -36,10 +37,11 @@ function Food({id}:{id:number}){
     {id===4&&<img alt="" src="/art/food/5.svg"/>}
   </span>
 }
-type Props={bakery:boolean,foods:number[],picked:number[],tray:number[],disabled:boolean,choose:(i:number)=>void}
-export function Triple({bakery,foods,picked,tray,disabled,choose}:Props){
+type Props={day:number,foods:number[],picked:number[],tray:number[],disabled:boolean,choose:(i:number)=>void}
+export function Triple({day,foods,picked,tray,disabled,choose}:Props){
+  const bakery=day===5
   const names=bakery?cookieNames:foodNames
-  const positions=bakery?cookiePositions:foodPositions
+  const positions=day===7?feastPositions:bakery?cookiePositions:foodPositions
   const Item=bakery?Cookie:Food
   return <>
     <section className={'tray'+(tray.length===7?' full':'')} aria-label="Лоток" aria-live="polite">

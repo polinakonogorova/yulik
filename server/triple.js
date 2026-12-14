@@ -1,9 +1,9 @@
 import {randomInt} from 'node:crypto'
-import {layout,cookies,trayFor} from '../shared/triples.js'
+import {trayFor} from '../shared/triples.js'
 
 // Keep the first layout as drawn. Shuffle subsequent attempts on the server.
-function deal(attempts,day){
-  const foods=day===5?[...cookies]:[...layout]
+function deal(attempts,initial){
+  const foods=[...initial]
   if(attempts) for(let i=foods.length-1;i>0;i--){
     const j=randomInt(i+1)
     ;[foods[i],foods[j]]=[foods[j],foods[i]]
@@ -11,14 +11,14 @@ function deal(attempts,day){
   return JSON.stringify([foods,[]])
 }
 
-export async function triple(sql,uid,b,daily,day){
+export async function triple(sql,uid,b,daily,{day,start,pick,foods:initial}){
   const queries=[
     sql`SET LOCAL TIME ZONE 'Europe/Moscow'`,
     sql`SELECT 1 FROM public.polly_users WHERE telegram_id=${uid} FOR UPDATE`,
     sql`UPDATE public.polly_attempts SET status='timeout',finished_at=statement_timestamp()
         WHERE telegram_id=${uid} AND day_no=${day} AND status='playing' AND deadline<=statement_timestamp()`
   ]
-  if(b.action===(day===5?'cookieStart':'tripleStart')){
+  if(b.action===start){
     queries.push(sql`
       WITH player AS (
         SELECT telegram_id, ((joined_at AT TIME ZONE 'Europe/Moscow')::date + ${day-1}::int
@@ -27,15 +27,15 @@ export async function triple(sql,uid,b,daily,day){
       )
       INSERT INTO public.polly_attempts(telegram_id,day_no,attempt_no,started_at,deadline,board)
       SELECT telegram_id,${day},${b.expected+1},statement_timestamp(),
-        statement_timestamp()+interval '60 seconds',${deal(b.expected,day)}::jsonb
+        statement_timestamp()+interval '60 seconds',${deal(b.expected,initial)}::jsonb
       FROM player WHERE statement_timestamp()>=opens
         AND statement_timestamp()+interval '60 seconds'<opens+interval '24 hours'
         AND EXISTS(SELECT FROM public.polly_games WHERE day_no=${day} AND is_active
-          AND (day_no=5 OR game_type='triple_match') AND duration_seconds=60)
+          AND (day_no IN (5,7) OR game_type='triple_match') AND duration_seconds=60)
         AND (SELECT count(*) FROM public.polly_attempts WHERE telegram_id=${uid} AND day_no=${day})=${b.expected}
       ON CONFLICT DO NOTHING`)
   }
-  if(b.action===(day===5?'cookiePick':'pick')){
+  if(b.action===pick){
     // board = [food IDs, ordered picks]. Only incomplete groups occupy slots.
     // On overflow the deadline is shortened to the instant the tray filled.
     queries.push(sql`
@@ -46,7 +46,7 @@ export async function triple(sql,uid,b,daily,day){
           AND (last_move IS NULL OR statement_timestamp()>=last_move+interval '150 milliseconds')
           AND deadline>statement_timestamp() AND NOT ((board->1) @> to_jsonb(${b.pos}::int))
           AND EXISTS(SELECT FROM public.polly_games WHERE day_no=${day} AND is_active
-            AND (day_no=5 OR game_type='triple_match') AND duration_seconds=60)
+            AND (day_no IN (5,7) OR game_type='triple_match') AND duration_seconds=60)
       ), result AS (
         SELECT *,jsonb_array_length(picks)=24 AS won,
           (SELECT sum(n%3) FROM (
@@ -63,7 +63,7 @@ export async function triple(sql,uid,b,daily,day){
       FROM result WHERE a.id=result.id`)
   }
   queries.push(daily('state'),sql`
-    SELECT jsonb_build_object('active',g.is_active AND (g.day_no=5 OR g.game_type='triple_match') AND g.duration_seconds=60,
+    SELECT jsonb_build_object('active',g.is_active AND (g.day_no IN (5,7) OR g.game_type='triple_match') AND g.duration_seconds=60,
       'timeLeft',statement_timestamp()+interval '60 seconds'<
         (((u.joined_at AT TIME ZONE 'Europe/Moscow')::date+${day}::int+time '12:00') AT TIME ZONE 'Europe/Moscow'),
       'round',a.id,'version',a.revision,'attempts',a.attempt_no,'score',a.score,

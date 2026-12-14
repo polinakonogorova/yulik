@@ -6,3 +6,11 @@ export function trayFor(foods,picked){
   const values=picked.map(i=>foods[i])
   return values.filter(food=>values.filter(x=>x===food).length<3)
 }
+
+// Layout and API commands follow the player's calendar day.
+export const feast=[2,1,3,6,0,4,7,8,6,8,2,1,3,7,0,4,1,0,6,3,4,2,8,7]
+export const tripleGames=[
+  {day:2,foods:layout,start:'tripleStart',pick:'pick'},
+  {day:5,foods:cookies,start:'cookieStart',pick:'cookiePick'},
+  {day:7,foods:feast,start:'feastStart',pick:'feastPick'}
+]

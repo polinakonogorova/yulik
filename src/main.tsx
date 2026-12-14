@@ -4,7 +4,8 @@ import {shelves,transfer} from '../shared/fridge.js'
 import {Orchard,fourth} from './Orchard'
 import {opening,deal,swap} from '../shared/apples.js'
 import {Triple,second} from './Triple'
-import {cookies,layout,trayFor} from '../shared/triples.js'
+import {seventh,feastResult} from './Feast'
+import {tripleGames,layout,trayFor} from '../shared/triples.js'
 import {Garland} from './Garland'
 import {useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -67,7 +68,7 @@ function App(){
 
 function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const [g,set]=useState<View>(()=>({...initial(),round:null,version:0,
-    today:demo?[second,third,fourth,fifth,sixth].find(d=>String(d.day_no)===new URLSearchParams(location.search).get('day')):undefined}))
+    today:demo?[second,third,fourth,fifth,sixth,seventh].find(d=>String(d.day_no)===new URLSearchParams(location.search).get('day')):undefined}))
   const [now,clock]=useState(performance.now())
   const [error,setError]=useState('')
   const [ready,setReady]=useState(demo)
@@ -79,13 +80,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
 
   const tables=g.today?.day_no===6
   const bakery=g.today?.day_no===5
-  const triple=bakery||g.today?.day_no===2
-  const initialFoods=bakery?cookies:layout
+  const finale=g.today?.day_no===7
+  const triple=tripleGames.find(t=>t.day===g.today?.day_no)
+  const initialFoods=triple?.foods??layout
   const fridge=g.today?.day_no===3
   const groups=g.groups??0
   const apple=g.today?.day_no===4
   const cells=g.cells??(fridge?shelves:opening), apples=g.apples??0
-  const current=tables?sixth:bakery?fifth:fridge?third:apple?fourth:triple?second:g.today??day
+  const current=finale?seventh:tables?sixth:bakery?fifth:fridge?third:apple?fourth:triple?second:g.today??day
   const foods=g.foods??initialFoods, picked=g.picked??[]
   const tray=trayFor(foods,picked)
   const triples=(picked.length-tray.length)/3
@@ -154,7 +156,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   },[demo,screen,g.today?.day_no])
   const begin=()=>{
     if(!canRepeat||busy||error) return
-    if(!demo){void request({action:tables?'furnitureStart':bakery?'cookieStart':fridge?'fridgeStart':apple?'appleStart':triple?'tripleStart':'start',expected:attempts});return}
+    if(!demo){void request({action:tables?'furnitureStart':fridge?'fridgeStart':apple?'appleStart':triple?.start??'start',expected:attempts});return}
     const time=performance.now()
     clock(time)
     if(apple||fridge){
@@ -181,7 +183,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {screen:'win' as const,score,best:Math.max(best,score),completed:true}:{})})
   }
   function choose(pos:number){
-    if(!demo){void request({action:tables?'furnitureFlip':bakery?'cookiePick':triple?'pick':'flip',round:g.round,version:g.version,pos});return}
+    if(!demo){void request({action:tables?'furnitureFlip':triple?.pick??'flip',round:g.round,version:g.version,pos});return}
     if(triple){
       const ms=g.deadline-performance.now()
       if(ms<=0||picked.includes(pos)||screen!=='play') return
@@ -236,15 +238,15 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     const seconds=finished?(win?score:g.frozen??0):screen==='rules'?day.duration_seconds:
       Math.max(0,Math.ceil((g.deadline-now)/1000))
     const full=tray.length===7
-    const result=bakery&&finished?cookieResult(win,end,tray,coins(score)):null
-    return <main className={tables?'game furniture':bakery?'game second bakery':fridge?'game second third cold':apple?'game second third':triple?'game second':'game'}>
+    const result=finale&&finished?feastResult(win,end,full,coins(score)):bakery&&finished?cookieResult(win,end,tray,coins(score)):null
+    return <main className={finale?'game second feast':tables?'game furniture':bakery?'game second bakery':fridge?'game second third cold':apple?'game second third':triple?'game second':'game'}>
       <h1>{current.title}</h1>
       <section className="stats">
         <div>Время <b>{Math.floor(seconds/60)}:{String(seconds%60).padStart(2,'0')}</b></div>
         <div>{apple?'Яблоки':triple||fridge?'Тройки':'Пары'} <b>{fridge?groups+' / 7':apple?apples+' / 12':triple?triples+' / 8':pairs+' / 6'}</b></div>
       </section>
       {fridge?<Fridge cells={cells} disabled={screen!=='play'||busy} move={move}/>:apple?<Orchard cells={cells} first={attempts<=1&&g.version===0}
-        disabled={screen!=='play'||busy} move={move}/>:triple?<Triple bakery={bakery} foods={foods} picked={picked} tray={tray}
+        disabled={screen!=='play'||busy} move={move}/>:triple?<Triple day={triple.day} foods={foods} picked={picked} tray={tray}
         disabled={screen!=='play'||busy} choose={choose}/>:<section className="board" aria-label="Игровое поле">
         {g.deck.map((item,i)=>{
           const found=g.found.includes(i)
@@ -261,14 +263,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {screen==='rules'&&<div className="shade">
         <section className="panel" role="dialog" aria-modal="true" aria-label="Как играть?">
           <h2>Как играть?</h2>
-          <p>{tables?'Открывай по две карточки и ищи одинаковую мебель. Собери 6 пар за минуту.':bakery?'Нажимай на печенье. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если все 7 мест заняты, а тройки нет, игра окончена.':fridge?'Перетаскивай продукты на свободные места. Три одинаковых на одной полке исчезнут. Освободи все полки за минуту!':apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
+          <p>{finale?'Нажимай на еду, чтобы убрать её со стола. Три одинаковых предмета в лотке исчезнут. Собери 8 троек за минуту.':tables?'Открывай по две карточки и ищи одинаковую мебель. Собери 6 пар за минуту.':bakery?'Нажимай на печенье. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если все 7 мест заняты, а тройки нет, игра окончена.':fridge?'Перетаскивай продукты на свободные места. Три одинаковых на одной полке исчезнут. Освободи все полки за минуту!':apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
             'Открывай по две карточки и ищи пары. За каждую полную секунду в запасе получишь юликс.'}</p>
           <button disabled={busy} autoFocus onClick={begin}>Играть</button>
         </section>
       </div>}
       {finished&&<div className="shade outcome">
         <section className="panel" role="dialog" aria-modal="true" aria-labelledby="outcome-title">
-          <h2 id="outcome-title" className={end?'exhausted':fridge&&win?'tidy':''}>
+          <h2 id="outcome-title" className={end&&!finale?'exhausted':fridge&&win?'tidy':''}>
             {result?result[0]:apple&&win?'Дело раскрыто!':win?(tables?'Готово! +':fridge?'Порядок! +':triple?'Чисто! +':'Нашли! +')+coins(score):end?'Попытки закончились':full?'Лоток забит!':'Время вышло!'}
           </h2>
           <p>{tables?(
@@ -300,7 +302,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   function proceed(){
     if(ready&&!locked&&!error) set({...g,screen:'rules',cells:undefined,groups:0,apples:0,version:0,foods:undefined,picked:[],frozen:undefined,open:[],found:[],deck:Array(12).fill(null)})
   }
-  return <main className={tables?'home second third furniture':bakery?'home second third bakery':fridge?'home second third cold':apple?'home second third':triple?'home second':'home'}>
+  return <main className={finale?'home second third feast':tables?'home second third furniture':bakery?'home second third bakery':fridge?'home second third cold':apple?'home second third':triple?'home second':'home'}>
     <header>
       <span><img src="/art/dog.jpg" alt=""/></span>{ready?coins(best):'— юликсов'}
     </header>

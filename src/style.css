@@ -185,3 +185,11 @@ body{margin:0;background:#fff7e9}
 .furniture .front img[src$="/chair.svg"]{--piece:52px}
 .furniture .front img[src$="/console.svg"],.furniture .front img[src$="/armchair.svg"]{--piece:65px}
 .furniture .front img[src$="/round.svg"]{--piece:62px}
+
+.feast .snow button.empty{visibility:hidden}
+.feast .shade{z-index:1}
+.home.feast h1{font-size:min(20cqw,26cqh);top:2%}
+.home.feast .dog{height:52%}
+.feast.game h1{font-size:min(10vw,46px)}
+.feast .shade:not(.outcome){padding-top:calc(16px + 15dvh)}
+.feast .outcome{padding-top:calc(16px + 9dvh)}
