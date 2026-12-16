@@ -193,3 +193,10 @@ body{margin:0;background:#fff7e9}
 .feast.game h1{font-size:min(10vw,46px)}
 .feast .shade:not(.outcome){padding-top:calc(16px + 15dvh)}
 .feast .outcome{padding-top:calc(16px + 9dvh)}
+
+/* Keep drag targets clear of system gestures without shrinking the header. */
+.game :is(.cooler,.orchard){
+  margin-left:max(8px,env(safe-area-inset-left,0px),var(--tg-content-safe-area-inset-left,0px));
+  margin-right:max(8px,env(safe-area-inset-right,0px),var(--tg-content-safe-area-inset-right,0px));
+  margin-bottom:8px;
+}

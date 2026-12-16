@@ -17,7 +17,15 @@ import '@fontsource/golos-text/600.css'
 import '@fontsource/golos-text/700.css'
 import './style.css'
 
-type MiniApp = { ready():void, expand():void, initData?:string }
+type MiniApp = {
+  ready():void
+  expand():void
+  initData?:string
+  isVersionAtLeast?(version:string):boolean
+  isVerticalSwipesEnabled?:boolean
+  disableVerticalSwipes?():void
+  enableVerticalSwipes?():void
+}
 const tg=(window as Window & {Telegram?:{WebApp:MiniApp}}).Telegram?.WebApp
 const initData=tg?.initData
 // Remove only legacy saves from the preview. Never persist signed data or user IDs.
@@ -86,6 +94,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const fridge=g.today?.day_no===3
   const groups=g.groups??0
   const apple=g.today?.day_no===4
+  // Telegram handles sheet gestures outside the browser's touch-action rules.
+  const protectDrag=(fridge||apple)&&screen==='play'&&!error
+  useEffect(()=>{
+    if(!protectDrag||!tg?.isVersionAtLeast?.('7.7')||tg.isVerticalSwipesEnabled===false||
+      !tg.disableVerticalSwipes||!tg.enableVerticalSwipes) return
+    tg.disableVerticalSwipes()
+    return ()=>{tg.enableVerticalSwipes?.()}
+  },[protectDrag])
   const cells=g.cells??(fridge?shelves:opening), apples=g.apples??0
   const current=finale?seventh:tables?sixth:bakery?fifth:fridge?third:apple?fourth:triple?second:g.today??day
   const foods=g.foods??initialFoods, picked=g.picked??[]
@@ -263,7 +279,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
       {screen==='rules'&&<div className="shade">
         <section className="panel" role="dialog" aria-modal="true" aria-label="Как играть?">
           <h2>Как играть?</h2>
-          <p>{finale?'Нажимай на еду, чтобы убрать её со стола. Три одинаковых предмета в лотке исчезнут. Собери 8 троек за минуту.':tables?'Открывай по две карточки и ищи одинаковую мебель. Собери 6 пар за минуту.':bakery?'Нажимай на печенье. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если все 7 мест заняты, а тройки нет, игра окончена.':fridge?'Перетаскивай продукты на свободные места. Три одинаковых на одной полке исчезнут. Освободи все полки за минуту!':apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
+          <p>{finale?'Нажимай на еду, чтобы убрать её со стола. Три одинаковых предмета в лотке исчезнут. Собери 8 троек за минуту.':tables?'Открывай по две карточки и ищи одинаковую мебель. Собери 6 пар за минуту.':bakery?'Нажимай на печенье. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если все 7 мест заняты, а тройки нет, игра окончена.':fridge?'Перетаскивай продукты на свободные места. Три одинаковых на одной полке исчезнут. Освободи все полки за минуту! Можно нажать на продукт, затем на свободное место.':apple?'Меняй соседние фишки местами. Собери в ряд по горизонтали или вертикали хотя бы три одинаковых продукта. Найди 12 яблок за минуту. Можно нажать на две соседние фишки по очереди.':triple?'Нажимай на продукты. Три одинаковых в лотке исчезнут. Собери 8 троек за минуту. Если лоток заполнится без тройки, раунд закончится.':
             'Открывай по две карточки и ищи пары. За каждую полную секунду в запасе получишь юликс.'}</p>
           <button disabled={busy} autoFocus onClick={begin}>Играть</button>
         </section>
