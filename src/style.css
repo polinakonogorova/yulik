@@ -200,3 +200,7 @@ body{margin:0;background:#fff7e9}
   margin-right:max(8px,env(safe-area-inset-right,0px),var(--tg-content-safe-area-inset-right,0px));
   margin-bottom:8px;
 }
+
+.card.waiting .back{background:var(--gold);transform:scale(.94);box-shadow:inset 0 0 0 2px #db9438}
+.card:enabled:active .back{background:var(--gold)}
+.card span{transition-duration:.15s}

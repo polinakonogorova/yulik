@@ -6,6 +6,7 @@ import {opening,deal,swap} from '../shared/apples.js'
 import {Triple,second} from './Triple'
 import {seventh,feastResult} from './Feast'
 import {tripleGames,layout,trayFor} from '../shared/triples.js'
+import {furniture} from '../shared/furniture.js'
 import {Garland} from './Garland'
 import {useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -82,6 +83,9 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
   const [ready,setReady]=useState(demo)
   const [busy,setBusy]=useState(false)
   const pending=useRef(false)
+  const [queue,enqueue]=useState<number[]>([])
+  const nextSend=useRef(0)
+  const retried=useRef(false)
   const {screen,attempts,best,score}=g
   const left=limit-attempts
   const pairs=g.found.length/2
@@ -102,16 +106,29 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     tg.disableVerticalSwipes()
     return ()=>{tg.enableVerticalSwipes?.()}
   },[protectDrag])
+  useEffect(()=>{
+    const folder=tables?'furniture':bakery?'cookies':triple?'food':null
+    if(!folder) return
+    const names=tables?Object.keys(furniture):Array.from({length:bakery?8:9},(_,i)=>String(i))
+    const images=names.map(name=>{
+      const img=new Image()
+      img.src='/art/'+folder+'/'+name+'.svg'
+      return img
+    })
+    return ()=>{images.length=0}
+  },[tables,bakery,triple])
   const cells=g.cells??(fridge?shelves:opening), apples=g.apples??0
   const current=finale?seventh:tables?sixth:bakery?fifth:fridge?third:apple?fourth:triple?second:g.today??day
   const foods=g.foods??initialFoods, picked=g.picked??[]
-  const tray=trayFor(foods,picked)
-  const triples=(picked.length-tray.length)/3
+  // Preview only visible tiles. Scores, deadlines and hidden faces come from the server.
+  const visiblePicks=triple&&queue.length?[...picked,...queue]:picked
+  const tray=trayFor(foods,visiblePicks)
+  const triples=(visiblePicks.length-tray.length)/3
   const completed=g.completed??(screen==='win'||best>0)
   const canRepeat=left>0 && !g.replayDisabled && !g.ended && g.available!==false
   const locked=g.ended?'Неделя завершена':completed?'Игра пройдена':!left?'Попытки закончились':
     g.available===false?'Пока недоступна':''
-  async function request(command:object,returnHome=false){
+  async function request(command:object,returnHome=false,queuedPos?:number){
     if(demo||pending.current) return
     pending.current=true
     setBusy(true)
@@ -129,6 +146,25 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
         return
       }
       const {remaining,hide,...view}=data as Snapshot
+      if(view.screen!=='play'||view.round!==g.round||hide||view.today?.day_no!==g.today?.day_no){
+        enqueue([])
+        retried.current=false
+      }else if(queuedPos!==undefined){
+        const accepted=view.picked?.includes(queuedPos)||view.open.includes(queuedPos)||view.found.includes(queuedPos)
+        if(accepted){
+          enqueue(q=>q.slice(1))
+          retried.current=false
+        }else if(view.version===g.version&&!retried.current){
+          // A faster second request can arrive inside the server's 150 ms guard.
+          retried.current=true
+          nextSend.current=performance.now()+165
+        }else{
+          enqueue([])
+          retried.current=false
+        }
+      }else if(view.version!==g.version){
+        enqueue([])
+      }
       const time=performance.now()
       clock(time)
       const won=view.completed??(view.screen==='win'||view.best>0)
@@ -198,8 +234,32 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     set({...g,...next,version:g.version+1,...(('groups' in next?next.groups===7:next.apples===12)?
       {screen:'win' as const,score,best:Math.max(best,score),completed:true}:{})})
   }
+  const action=tables?'furnitureFlip':triple?.pick??'flip'
+  const buffered=!demo&&(tables||!!triple)
+  const queueFull=tables?g.open.length+queue.length>=2:queue.length>=4||tray.length>=7
+  useEffect(()=>{
+    if(error){
+      enqueue([])
+      retried.current=false
+    }
+  },[error])
+  useEffect(()=>{
+    if(!buffered||busy||error||screen!=='play'||!queue.length||g.hideAt) return
+    const pos=queue[0]
+    const timer=setTimeout(()=>{
+      if(pending.current||performance.now()>=g.deadline) return
+      nextSend.current=performance.now()+165
+      void request({action,round:g.round,version:g.version,pos},false,pos)
+    },Math.max(0,nextSend.current-performance.now()))
+    return ()=>clearTimeout(timer)
+  },[buffered,busy,error,screen,queue,g,action])
   function choose(pos:number){
-    if(!demo){void request({action:tables?'furnitureFlip':triple?.pick??'flip',round:g.round,version:g.version,pos});return}
+    if(buffered){
+      if(!queueFull&&!g.hideAt&&screen==='play'&&performance.now()<g.deadline)
+        enqueue(q=>q.includes(pos)?q:[...q,pos])
+      return
+    }
+    if(!demo){void request({action,round:g.round,version:g.version,pos});return}
     if(triple){
       const ms=g.deadline-performance.now()
       if(ms<=0||picked.includes(pos)||screen!=='play') return
@@ -225,6 +285,10 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
           const next=tick(prev as Game,time)
           return next===prev?prev:{...next,round:null,version:0}
         })
+      }else if(tables&&g.hideAt&&time>=g.hideAt&&time<g.deadline){
+        // The next furnitureFlip clears expired mismatches in the same transaction.
+        set(prev=>prev.hideAt&&prev.hideAt<=time?{...prev,hideAt:0,open:[],
+          deck:prev.deck.map((item,i)=>prev.open.includes(i)?null:item)}:prev)
       }else if(time>=g.deadline || (g.hideAt && time>=g.hideAt)){
         void sync()
       }
@@ -238,7 +302,7 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
     const timer=setInterval(update,100)
     document.addEventListener('visibilitychange',resume)
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',resume)}
-  },[screen,demo,g.deadline,g.hideAt,error])
+  },[screen,demo,g.deadline,g.hideAt,error,tables])
 
   if(error&&screen==='play') return <section className="panel notice" role="alert">
     <p>{error} Время текущей попытки отсчитывает сервер.</p>
@@ -262,14 +326,14 @@ function GameScreen({demo,onDemo}:{demo:boolean,onDemo?:()=>void}){
         <div>{apple?'Яблоки':triple||fridge?'Тройки':'Пары'} <b>{fridge?groups+' / 7':apple?apples+' / 12':triple?triples+' / 8':pairs+' / 6'}</b></div>
       </section>
       {fridge?<Fridge cells={cells} disabled={screen!=='play'||busy} move={move}/>:apple?<Orchard cells={cells} first={attempts<=1&&g.version===0}
-        disabled={screen!=='play'||busy} move={move}/>:triple?<Triple day={triple.day} foods={foods} picked={picked} tray={tray}
-        disabled={screen!=='play'||busy} choose={choose}/>:<section className="board" aria-label="Игровое поле">
+        disabled={screen!=='play'||busy} move={move}/>:triple?<Triple day={triple.day} foods={foods} picked={visiblePicks} tray={tray}
+        disabled={screen!=='play'||(buffered?queueFull:busy)} choose={choose}/>:<section className="board" aria-label="Игровое поле">
         {g.deck.map((item,i)=>{
           const found=g.found.includes(i)
           const shown=item!==null&&(found||g.open.includes(i))
-          return <button key={i} className={'card'+(shown?' shown':'')+(found?' found':'')}
+          return <button key={i} className={'card'+(shown?' shown':'')+(found?' found':'')+(queue.includes(i)?' waiting':'')}
             aria-label={shown?items[item]+(found?', пара найдена':''):'Карточка '+(i+1)}
-            disabled={screen!=='play'||busy||shown||!!g.hideAt}
+            disabled={screen!=='play'||(buffered?queueFull||queue.includes(i):busy)||shown||!!g.hideAt}
             onClick={()=>choose(i)}>
             <span className="back"><img src="/art/dog.jpg" alt=""/></span>
             <span className="front">{shown&&<img src={(tables?'/art/furniture/':'/art/')+item+'.svg'} alt=""/>}{found&&<i>✓</i>}</span>
